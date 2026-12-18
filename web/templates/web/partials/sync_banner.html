@@ -1,0 +1,11 @@
+{% if changed %}
+<div style="padding:10px 28px 0;">
+  <div class="alert alert-warn" style="margin-bottom:0;" role="status">
+    <span>Stan naboru zmienił się na serwerze. Zakończ bieżącą edycję i odśwież widok.</span>
+    <button type="button" class="btn btn-secondary btn-sm" onclick="window.location.reload()">Odśwież teraz</button>
+  </div>
+</div>
+{% endif %}
+{% if role == 'candidate' %}
+<span id="nav-unread-badge" hx-swap-oob="true" class="nav-red-dot" title="Nieprzeczytane powiadomienia: {{ unread }}"{% if not unread %} style="display:none;"{% endif %}></span>
+{% endif %}

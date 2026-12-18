@@ -1,0 +1,70 @@
+{% extends "web/auth_base.html" %}
+{% block title %}Rejestracja kandydata{% endblock %}
+{% block form_content %}
+<span class="chip">NOWE KONTO KANDYDATA</span>
+<h2 style="margin:10px 0 4px; font-size:26px; color:var(--pk-navy);">Utwórz konto</h2>
+<p class="card-subtitle">Podaj dane identyfikacyjne i adres zamieszkania potrzebne komisji rekrutacyjnej.</p>
+
+{% if error %}
+  <div class="alert alert-error" role="alert" id="register-error-alert">{{ error }}</div>
+  <script>document.getElementById('register-error-alert')?.scrollIntoView({ behavior: 'smooth', block: 'center' });</script>
+{% endif %}
+
+<form method="post" action="/rejestracja">
+  {% csrf_token %}
+  <div class="form-grid">
+    <div class="field">
+      <label for="id_first_name">Imię *</label>
+      <input id="id_first_name" name="first_name" type="text" required value="{{ form.first_name|default:'' }}">
+    </div>
+    <div class="field">
+      <label for="id_last_name">Nazwisko *</label>
+      <input id="id_last_name" name="last_name" type="text" required value="{{ form.last_name|default:'' }}">
+    </div>
+    <div class="field">
+      <label for="id_email">Adres e-mail do logowania *</label>
+      <input id="id_email" name="email" type="email" required value="{{ form.email|default:'' }}">
+    </div>
+    <div class="field">
+      <label for="id_notification_email">E-mail do powiadomień (opcjonalnie)</label>
+      <input id="id_notification_email" name="notification_email" type="email" value="{{ form.notification_email|default:'' }}">
+    </div>
+    <div class="field">
+      <label for="id_password">Hasło (min. 10 znaków) *</label>
+      <input id="id_password" name="password" type="password" required minlength="10">
+    </div>
+    <div class="field">
+      <label for="id_pesel">PESEL (11 cyfr) *</label>
+      <input id="id_pesel" name="pesel" type="text" required maxlength="11" inputmode="numeric" value="{{ form.pesel|default:'' }}">
+    </div>
+    <div class="field">
+      <label for="id_phone">Telefon kontaktowy *</label>
+      <input id="id_phone" name="phone" type="text" required value="{{ form.phone|default:'' }}">
+    </div>
+    <div class="field">
+      <label for="id_city">Miejscowość *</label>
+      <input id="id_city" name="city" type="text" required value="{{ form.city|default:'' }}">
+    </div>
+    <div class="field">
+      <label for="id_street">Ulica (jeśli dotyczy)</label>
+      <input id="id_street" name="street" type="text" value="{{ form.street|default:'' }}">
+    </div>
+    <div class="field">
+      <label for="id_building">Nr budynku *</label>
+      <input id="id_building" name="building" type="text" required value="{{ form.building|default:'' }}">
+    </div>
+    <div class="field">
+      <label for="id_apartment">Nr lokalu (opcjonalnie)</label>
+      <input id="id_apartment" name="apartment" type="text" value="{{ form.apartment|default:'' }}">
+    </div>
+    <div class="field">
+      <label for="id_postal_code">Kod pocztowy (XX-XXX) *</label>
+      <input id="id_postal_code" name="postal_code" type="text" required placeholder="31-155" value="{{ form.postal_code|default:'' }}">
+    </div>
+  </div>
+  <div class="btn-row" style="margin-top:8px;">
+    <button type="submit" class="btn">Utwórz konto →</button>
+    <a class="btn btn-secondary" href="/logowanie">Wróć do logowania</a>
+  </div>
+</form>
+{% endblock %}

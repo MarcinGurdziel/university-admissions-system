@@ -1,0 +1,62 @@
+@startuml
+title Architektura mikroserwisowa całej uczelni z Apache Kafka (wdrożona część rekrutacyjna + usługi docelowe)
+left to right direction
+skinparam componentStyle rectangle
+skinparam shadowing false
+
+actor "Kandydat / Gość / Komisja" as Browser
+actor "Administrator (Desktop PySide6)" as Admin
+
+package "Strefa brzegowa (edge-net)" #EEF6FF {
+  component "pk-api-gateway\n[WDROŻONY · v1.0.0]\nRouting, X-Request-ID,\nRate-Limit 429, Health/Metrics" as GW #CBE3FF
+  component "pk-web-client\n[WDROŻONY · v1.0.0]\nPortal HTML/HTMX\nZERO dostępu do baz danych" as CLIENT #CBE3FF
+}
+
+package "Domena Rekrutacji — wdrożone mikroserwisy (mesh-net)" #EBF8F0 {
+  component "pk-admissions-core\n[WDROŻONY · v1.1.0]\nDjango/DRF · F01–F20\nCommit-Safe Kafka Producer" as CORE #BFEAD0
+  database "admissions-db\nPostgreSQL 17 (6NF)\n(admissions-db-net)" as DB1 #D7F5E3
+
+  component "pk-notification-audit\n[WDROŻONY · v1.0.0]\nKafka Consumer · Idempotencja\nDLQ · Metryki P95 ms" as AUDIT #BFEAD0
+  database "audit-db\nPostgreSQL 17 / SQLite\n(audit-db-net)" as DB2 #D7F5E3
+}
+
+queue "Apache Kafka 3.9 (KRaft)\nTematy:\n• pk.admissions.applications\n• pk.admissions.rankings\n• pk.admissions.housing\n• pk.admissions.editorial\n• pk.admissions.audit\n• pk.admissions.dlq" as KAFKA #FFF0C8
+
+package "Docelowe mikroserwisy całej uczelni [ZAPROJEKTOWANE]" #F7F7FA {
+  component "pk-iam-sso\nTożsamość OIDC/CAS" as IAM <<zaprojektowany>>
+  component "pk-catalog-cms\nOferta i treści uczelni" as CMS <<zaprojektowany>>
+  component "pk-documents-vault\nSkarbiec dokumentów S3" as DOCS <<zaprojektowany>>
+  component "pk-housing-service\nAkademiki i świadczenia" as HOUS <<zaprojektowany>>
+  component "pk-deans-office\nDziekanat i tok studiów" as DEAN <<zaprojektowany>>
+  component "pk-finance-billing\nOpłaty i czesne" as FIN <<zaprojektowany>>
+  component "pk-didactics-lms\nPlany zajęć i LMS" as LMS <<zaprojektowany>>
+  component "pk-research-analytics\nRAD-on/POL-on i BI" as BI <<zaprojektowany>>
+}
+
+Browser --> GW : HTTPS (/, /kierunki, /pulpit)
+Admin --> GW : HTTPS (/api/*, /events/*)
+GW --> CLIENT : HTTP (/*)
+CLIENT --> GW : HTTP JSON (/api/*, /events/*)
+GW --> CORE : HTTP (/api/*, /assets/*, /static/*)
+GW --> AUDIT : HTTP (/events/*)
+
+CORE --> DB1 : Prywatna sieć DB #1
+AUDIT --> DB2 : Prywatna sieć DB #2
+
+CORE --> KAFKA : Publikacja JSON\n(transaction.on_commit)
+KAFKA --> AUDIT : Konsumpcja (group:\npk-notification-audit-v1)
+
+KAFKA ..> DEAN : ranking.published,\noath_taken [projekt]
+KAFKA ..> FIN : application.submitted [projekt]
+KAFKA ..> HOUS : housing.applied [projekt]
+KAFKA ..> BI : wszystkie tematy [projekt]
+IAM ..> GW : weryfikacja JWT [projekt]
+CMS ..> GW : katalog publiczny [projekt]
+DOCS ..> CORE : podpisane URL-e [projekt]
+DEAN ..> LMS : zapisy na kursy [projekt]
+
+legend bottom
+  Niebieski/Zielony: 4 wdrożone, niezależnie konteneryzowane mikroserwisy + Apache Kafka + 2 odrębne bazy (Database per Service).
+  Szary <<zaprojektowany>>: pozostałe 8 mikroserwisów docelowej architektury całej uczelni.
+endlegend
+@enduml

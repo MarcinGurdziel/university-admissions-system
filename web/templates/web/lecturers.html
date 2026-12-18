@@ -1,0 +1,196 @@
+{% extends "web/base.html" %}
+{% load pk_icons %}
+{% block title %}Poznaj wykładowców{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Poznaj wykładowców</h1>
+    <p class="page-desc">Wybierz wydział i poznaj przykładowe (fikcyjne) sylwetki prowadzących z mapą tematów badań i ćwiczeniami ze studiów.</p>
+  </div>
+  <div class="btn-row" style="flex-shrink:0;">
+    <span class="chip chip-warn">Sylwetki demonstracyjne (fikcyjne)</span>
+    <a class="btn btn-secondary btn-sm" href="{{ staff_data.repository.url }}" target="_blank" rel="noopener noreferrer">
+      {% nav_icon 'external' 14 %} Publiczne źródło {{ staff_data.repository.name }}
+    </a>
+  </div>
+</div>
+
+{{ staff_data|json_script:"staff-data-json" }}
+{{ faculty_marks_svg|json_script:"faculty-marks-svg-json" }}
+
+<div x-data="lecturerExplorer()" x-init="init()">
+  <div class="faculty-selector-row" role="tablist" aria-label="Wybór wydziału">
+    <template x-for="fac in data.faculties" :key="fac.code">
+      <button type="button" class="faculty-tile"
+              :style="faculty === fac.code
+                ? `border-color:${fac.color}; border-width:2px; background:${fac.color}12; color:${fac.color};`
+                : `color:${fac.color};`"
+              @click="pickFaculty(fac.code)">
+        <div x-html="facultyMarkSvg(fac.code, fac.color, 34)"></div>
+        <span x-text="fac.code"></span>
+      </button>
+    </template>
+  </div>
+
+  <div class="lecturer-split" x-show="currentFaculty">
+    <div class="lecturer-canvas-box">
+      <div class="lecturer-faculty-title" x-text="currentFaculty?.name"></div>
+
+      <div style="display:flex; flex-direction:column; align-items:center; margin:4px 0 0;">
+        <div :style="`padding:12px 18px; border-radius:14px; background:${currentFaculty?.color || '#003571'}16; border:1.5px solid ${currentFaculty?.color || '#003571'}40;`"
+             x-html="facultyMarkSvg(currentFaculty?.code, currentFaculty?.color, 44)"></div>
+        <div style="width:100%; max-width:440px;" x-html="branchConnectorSvg(peopleInFaculty.length, currentFaculty?.color || '#003571')"></div>
+      </div>
+
+      <div class="lecturer-cards-row">
+        <template x-for="person in peopleInFaculty" :key="person.id">
+          <button type="button" class="lecturer-btn"
+                  :class="{ active: selectedId === person.id }"
+                  :style="selectedId === person.id ? `border-color:${currentFaculty.color}; background:${currentFaculty.color}0D;` : ''"
+                  @click="selectedId = person.id">
+            <div class="lecturer-avatar-slot">
+              <template x-if="person.photo_url">
+                <img :src="person.photo_url" :alt="person.name"
+                     :style="`width:${selectedId === person.id ? 68 : 58}px; height:${selectedId === person.id ? 68 : 58}px; border-radius:50%; object-fit:cover; border:2.5px solid ${currentFaculty.color}; display:block;`">
+              </template>
+              <template x-if="!person.photo_url">
+                <div x-html="avatarSvg(person.avatar, currentFaculty.color, selectedId === person.id ? 68 : 58)"></div>
+              </template>
+            </div>
+            <span class="lecturer-btn-name" x-text="person.name"></span>
+            <span class="lecturer-btn-focus" :style="`color:${currentFaculty.color};`" x-text="person.focus"></span>
+          </button>
+        </template>
+      </div>
+    </div>
+
+    <template x-if="selectedPerson && currentFaculty">
+      <div class="card" style="margin-bottom:0;" :style="`border-top:4px solid ${currentFaculty.color};`">
+        <div style="display:flex; align-items:center; gap:14px; margin-bottom:10px;">
+          <template x-if="selectedPerson.photo_url">
+            <img :src="selectedPerson.photo_url" :alt="selectedPerson.name"
+                 :style="`width:64px; height:64px; border-radius:50%; object-fit:cover; border:2.5px solid ${currentFaculty.color}; flex-shrink:0;`">
+          </template>
+          <div style="min-width:0;">
+            <div class="btn-row" style="margin-bottom:6px;">
+              <span class="chip" :style="`background:${currentFaculty.color}18; color:${currentFaculty.color};`" x-text="selectedPerson.program"></span>
+              <span class="chip chip-muted" x-text="`Semestr ${selectedPerson.semester} · ${selectedPerson.course}`"></span>
+            </div>
+            <h2 style="margin:0; font-size:24px; color:var(--pk-navy);" x-text="selectedPerson.name"></h2>
+          </div>
+        </div>
+        <p style="margin:0 0 14px; font-size:14px; color:var(--pk-text);" x-text="selectedPerson.bio"></p>
+
+        <div class="grid-2" style="gap:12px; margin-bottom:14px;">
+          <div class="card card-tight" style="margin:0; background:#F8FAFD;">
+            <div style="font-size:11.5px; font-weight:700; color:var(--pk-muted); margin-bottom:4px;">Przykładowe zajęcia</div>
+            <div style="font-size:13px;" x-text="selectedPerson.exercise"></div>
+          </div>
+          <div class="card card-tight" style="margin:0; background:#F8FAFD;">
+            <div style="font-size:11.5px; font-weight:700; color:var(--pk-muted); margin-bottom:4px;">Przykładowy dorobek (ilustracyjny)</div>
+            <template x-for="w in selectedPerson.works" :key="w.title">
+              <div>
+                <span class="chip chip-muted" style="margin-bottom:4px;" x-text="w.kind"></span>
+                <div style="font-size:13px; font-weight:600;" x-text="w.title"></div>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <div style="margin-bottom:14px;">
+          <div style="font-size:11.5px; font-weight:700; color:var(--pk-muted); margin-bottom:6px;">Mapa specjalizacji i tematów badań</div>
+          <div x-html="researchMapSvg(selectedPerson.themes || [], currentFaculty.color)"></div>
+        </div>
+
+        <blockquote style="margin:0; padding:12px 16px; border-left:4px solid #D7AF62; background:#FCFBF7; border-radius:0 10px 10px 0; font-style:italic; color:var(--pk-text);">
+          „<span x-text="selectedPerson.quote"></span>”
+        </blockquote>
+      </div>
+    </template>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function lecturerExplorer() {
+  const MARK_MAP = JSON.parse(document.getElementById('faculty-marks-svg-json').textContent);
+  const esc = (s) => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  return {
+    data: { faculties: [], people: [] },
+    faculty: 'WIiM',
+    selectedId: '',
+    init() {
+      this.data = JSON.parse(document.getElementById('staff-data-json').textContent);
+      if (this.data.faculties.length) {
+        this.pickFaculty(this.data.faculties[0].code);
+      }
+    },
+    get currentFaculty() {
+      return this.data.faculties.find(f => f.code === this.faculty) || null;
+    },
+    get peopleInFaculty() {
+      return this.data.people.filter(p => p.faculty === this.faculty);
+    },
+    get selectedPerson() {
+      return this.data.people.find(p => p.id === this.selectedId) || null;
+    },
+    pickFaculty(code) {
+      this.faculty = code;
+      const list = this.peopleInFaculty;
+      this.selectedId = list.length ? list[0].id : '';
+    },
+    facultyMarkSvg(code, color, size) {
+      const inner = MARK_MAP[code] || MARK_MAP.WIiM;
+      return `<svg width="${size}" height="${size}" viewBox="0 0 46 46" fill="none" stroke="${color || '#003571'}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+    },
+    branchConnectorSvg(count, color) {
+      const n = Math.max(1, Math.min(count || 1, 4));
+      const xs = n === 1 ? [180] : Array.from({ length: n }, (_, i) => Math.round(360 * (i + 0.5) / n));
+      const paths = xs.map(x => `<path d="M180,0 C180,18 ${x},14 ${x},36" fill="none" stroke="${color}" stroke-opacity="0.48" stroke-width="2" stroke-dasharray="5 4"/>`).join('');
+      return `<svg width="100%" height="36" viewBox="0 0 360 36" preserveAspectRatio="none" aria-hidden="true" style="display:block;">${paths}</svg>`;
+    },
+    researchMapSvg(themes, color) {
+      const rows = themes.slice(0, 3);
+      const ys = rows.length === 1 ? [58] : rows.length === 2 ? [36, 80] : [22, 58, 94];
+      const branches = rows.map((label, i) => {
+        const y = ys[i];
+        return `<path d="M84,58 C126,58 124,${y} 164,${y}" fill="none" stroke="${color}" stroke-opacity="0.45" stroke-width="2"/>
+          <rect x="164" y="${y - 14}" width="320" height="28" rx="14" fill="${color}16" stroke="${color}55" stroke-width="1"/>
+          <text x="178" y="${y + 4}" font-size="12" font-weight="600" fill="#1D2D46">${esc(label)}</text>`;
+      }).join('');
+      return `<svg viewBox="0 0 495 116" width="100%" style="max-height:122px; background:#FAFCFF; border:1px solid #E4ECF5; border-radius:12px;" aria-hidden="true">
+        ${branches}
+        <circle cx="52" cy="58" r="32" fill="${color}" fill-opacity="0.14" stroke="${color}" stroke-width="2"/>
+        <text x="52" y="62" text-anchor="middle" font-size="11" font-weight="800" fill="${color}" letter-spacing="0.05em">POMYSŁ</text>
+      </svg>`;
+    },
+    avatarSvg(variant, accent, size) {
+      const skins = ['#E7B797', '#AF7963', '#D9A783', '#F0C8AC'];
+      const hairs = ['#253E53', '#533B3F', '#735644', '#36424F'];
+      const skin = skins[variant % 4];
+      const hair = hairs[variant % 4];
+      const glasses = variant % 2 ? '<rect x="35" y="39" width="12" height="10" rx="3" fill="none" stroke="#36506B" stroke-width="1.3"/><rect x="53" y="39" width="12" height="10" rx="3" fill="none" stroke="#36506B" stroke-width="1.3"/><line x1="47" y1="43" x2="53" y2="43" stroke="#36506B" stroke-width="1.3"/>' : '';
+      const longHair = variant % 3 === 0 ? `<rect x="27" y="30" width="46" height="45" rx="15" fill="${hair}"/>` : '';
+      return `<svg width="${size}" height="${size}" viewBox="0 0 100 100" aria-hidden="true">
+        <defs><clipPath id="av-${variant}-${size}"><circle cx="50" cy="50" r="48"/></clipPath></defs>
+        <g clip-path="url(#av-${variant}-${size})">
+          <rect width="100" height="100" fill="${accent}26"/>
+          <rect x="16" y="71" width="68" height="40" rx="20" fill="${accent}"/>
+          <polygon points="38,71 50,89 62,71" fill="#FFFFFF"/>
+          <rect x="44" y="60" width="13" height="17" rx="4" fill="${skin}"/>
+          <ellipse cx="50" cy="40" rx="22" ry="25" fill="${hair}"/>
+          ${longHair}
+          <ellipse cx="50" cy="46" rx="19" ry="21" fill="${skin}"/>
+          <path d="M28,32 Q50,8 72,32 Z" fill="${hair}"/>
+          <line x1="41" y1="44" x2="43" y2="44" stroke="#344153" stroke-width="2" stroke-linecap="round"/>
+          <line x1="57" y1="44" x2="59" y2="44" stroke="#344153" stroke-width="2" stroke-linecap="round"/>
+          <path d="M44,54 Q50,60 56,54" fill="none" stroke="#344153" stroke-width="1.8" stroke-linecap="round"/>
+          ${glasses}
+        </g>
+      </svg>`;
+    }
+  };
+}
+</script>
+{% endblock %}

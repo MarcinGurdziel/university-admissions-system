@@ -1,0 +1,76 @@
+{% load pk_icons %}<p class="field-hint" style="margin:0 0 12px;">
+  Kierunków: <strong>{{ groups|length }}</strong> (wariantów ofert: {{ total_variants }})
+</p>
+{% if groups %}
+  <div class="grid-2">
+    {% for group in groups %}
+      <article class="prog-card" x-data="{ idx: 0 }">
+        <div class="prog-top-bar" style="background:{{ group.color }};"></div>
+        <div class="prog-body">
+          <div class="prog-head">
+            <div style="min-width:0; flex:1;">
+              <div class="btn-row" style="gap:6px; margin-bottom:4px;">
+                <span class="chip" style="background:{{ group.color }}1A; color:{{ group.color }};">
+                  {{ group.faculty }}{% if group.partners %} + {{ group.partners|join:", " }}{% endif %}
+                </span>
+                <span class="chip chip-muted">{{ group.degree_label }}</span>
+                {% if group.illustrative %}
+                  <span class="chip chip-warn">Propozycja projektowa</span>
+                {% endif %}
+              </div>
+              <h3 class="prog-name">{{ group.name }}</h3>
+              <div class="prog-faculty-sub">{{ group.faculty_name }}</div>
+            </div>
+            {% programme_mark group.name group.faculty group.color %}
+          </div>
+
+          <p class="prog-desc">{{ group.description }}</p>
+
+          {% if group.variants|length > 1 %}
+            <div class="mode-pills" role="tablist" aria-label="Wybór trybu studiów">
+              {% for v in group.variants %}
+                <button type="button" class="mode-pill" :class="{ active: idx === {{ forloop.counter0 }} }"
+                        @click="idx = {{ forloop.counter0 }}">
+                  {{ v.mode_label }}
+                </button>
+              {% endfor %}
+            </div>
+          {% endif %}
+
+          {% for v in group.variants %}
+            <div x-show="idx === {{ forloop.counter0 }}"{% if not forloop.first %} x-cloak{% endif %} class="prog-footer">
+              <div class="prog-meta-row">
+                <span>
+                  <strong>{{ v.mode_label }}</strong> · Limit {{ v.capacity }} · Min. {{ v.minimum }}
+                  {% if v.tuition_per_semester %} · {{ v.tuition_per_semester }} zł/sem.{% endif %}
+                </span>
+                {% if v.open %}
+                  <span class="round-pill" title="Zapisy otwarte">
+                    <span class="round-pill-dot" aria-hidden="true"></span>
+                    Tura {{ v.round }} · do {{ v.application_end_fmt }}
+                  </span>
+                {% elif v.state == 'canceled' %}
+                  <span class="round-pill round-pill--danger">
+                    <span class="round-pill-dot" aria-hidden="true"></span>
+                    Nie uruchomiono
+                  </span>
+                {% else %}
+                  <span class="round-pill round-pill--closed">
+                    <span class="round-pill-dot" aria-hidden="true"></span>
+                    {{ v.block_reason|default:"Zapisy zamknięte" }}
+                  </span>
+                {% endif %}
+              </div>
+              <a class="btn btn-secondary btn-sm btn-block" href="/kierunki/{{ v.id }}">Poznaj kierunek →</a>
+            </div>
+          {% endfor %}
+        </div>
+      </article>
+    {% endfor %}
+  </div>
+{% else %}
+  <div class="card">
+    <h3 class="card-title">Brak kierunków pasujących do filtrów</h3>
+    <p class="card-subtitle">Zmień kryteria wyszukiwania, aby zobaczyć pełną ofertę Politechniki Krakowskiej.</p>
+  </div>
+{% endif %}

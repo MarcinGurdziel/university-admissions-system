@@ -1,0 +1,192 @@
+# Stos 4 mikroserwisów Rekrutacja PK z brokerem Apache Kafka (KRaft) i izolowanymi bazami PostgreSQL 17.
+name: rekrutacja-pk-microservices
+
+services:
+  # -------------------------------------------------------------------------
+  # Apache Kafka 3.9 (tryb KRaft — bez ZooKeepera; 22-znakowe UUID Base64)
+  # -------------------------------------------------------------------------
+  kafka:
+    image: apache/kafka:3.9.0
+    container_name: pk-kafka
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      CLUSTER_ID: "${KAFKA_CLUSTER_ID:-4L6g3nShT-eMCtK--X86sw}"
+    volumes:
+      - kafka_data:/tmp/kraft-combined-logs
+    networks:
+      - mesh-net
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+
+  # -------------------------------------------------------------------------
+  # Dedykowany PostgreSQL 17 dla pk-admissions-core (wzorzec Database per Service #1)
+  # -------------------------------------------------------------------------
+  admissions-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: rekrutacja
+      POSTGRES_USER: pk_owner
+      POSTGRES_PASSWORD: ${ADMISSIONS_DB_PASSWORD:-pk-local-dev-db-pass-change-me}
+    volumes:
+      - admissions_pgdata:/var/lib/postgresql/data
+    networks:
+      - admissions-db-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pk_owner -d rekrutacja"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # -------------------------------------------------------------------------
+  # Dedykowany PostgreSQL 17 dla pk-notification-audit (wzorzec Database per Service #2)
+  # -------------------------------------------------------------------------
+  audit-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: audit_events
+      POSTGRES_USER: pk_audit
+      POSTGRES_PASSWORD: ${AUDIT_DB_PASSWORD:-pk-local-audit-db-pass-change-me}
+    volumes:
+      - audit_pgdata:/var/lib/postgresql/data
+    networks:
+      - audit-db-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pk_audit -d audit_events"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # -------------------------------------------------------------------------
+  # Mikroserwis 1: pk-admissions-core (domena + producent Kafka; ADR-05 rola pk_app)
+  # -------------------------------------------------------------------------
+  admissions-core:
+    build:
+      context: .
+      dockerfile: microservices/admissions-service/Dockerfile
+    image: pk-admissions-core:1.1.0
+    environment:
+      PORT: 8000
+      GATEWAY_PORT: ${GATEWAY_PORT:-8080}
+      PK_CLOUD: "1"
+      PK_TRUST_PROXY: "1"
+      PK_TENANT_ID: ${PK_TENANT_ID:-pk}
+      PK_SECRET_KEY: ${PK_SECRET_KEY:-dev-compose-secret-key-please-override-in-prod-9876543210}
+      DATABASE_MIGRATION_URL: postgresql://pk_owner:${ADMISSIONS_DB_PASSWORD:-pk-local-dev-db-pass-change-me}@admissions-db:5432/rekrutacja
+      PK_APP_DB_USER: pk_app
+      PK_APP_DB_PASSWORD: ${ADMISSIONS_APP_DB_PASSWORD:-pk-local-app-db-pass-change-me}
+      DATABASE_URL: postgresql://pk_app:${ADMISSIONS_APP_DB_PASSWORD:-pk-local-app-db-pass-change-me}@admissions-db:5432/rekrutacja
+      PK_KAFKA_BOOTSTRAP: kafka:9092
+      PK_INTERNAL_EVENT_TOKEN: ${PK_INTERNAL_EVENT_TOKEN:-pk-local-internal-mesh-token-change-me}
+      PK_SEED_DEMO: ${PK_SEED_DEMO:-1}
+      PK_DEMO_PASSWORD: ${PK_DEMO_PASSWORD:-DemoPass2027!}
+      PK_SERVER_HOSTS: localhost,127.0.0.1,api-gateway,admissions-core
+    volumes:
+      - admissions_files:/data
+    depends_on:
+      admissions-db:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks:
+      - admissions-db-net
+      - mesh-net
+
+  # -------------------------------------------------------------------------
+  # Mikroserwis 2: pk-notification-audit (konsument Kafka + własna baza audytu)
+  # -------------------------------------------------------------------------
+  notification-audit:
+    build:
+      context: microservices/notification-audit-service
+      dockerfile: Dockerfile
+    image: pk-notification-audit:1.0.0
+    environment:
+      PORT: 8002
+      PK_TENANT_ID: ${PK_TENANT_ID:-pk}
+      NOTIFICATION_DB_URL: postgresql://pk_audit:${AUDIT_DB_PASSWORD:-pk-local-audit-db-pass-change-me}@audit-db:5432/audit_events
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      PK_INTERNAL_EVENT_TOKEN: ${PK_INTERNAL_EVENT_TOKEN:-pk-local-internal-mesh-token-change-me}
+    depends_on:
+      audit-db:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks:
+      - audit-db-net
+      - mesh-net
+
+  # -------------------------------------------------------------------------
+  # Mikroserwis 3: pk-web-client (brak dostępu do DB — komunikacja wyłącznie z API Gateway)
+  # -------------------------------------------------------------------------
+  web-client:
+    build:
+      context: microservices/client-service
+      dockerfile: Dockerfile
+    image: pk-web-client:1.0.0
+    environment:
+      PORT: 8001
+      PK_TENANT_ID: ${PK_TENANT_ID:-pk}
+      API_GATEWAY_URL: http://api-gateway:8080
+    depends_on:
+      - admissions-core
+    networks:
+      - edge-net
+      - mesh-net
+
+  # -------------------------------------------------------------------------
+  # Mikroserwis 4: pk-api-gateway (jedyny publiczny punkt wejścia do klastra)
+  # -------------------------------------------------------------------------
+  api-gateway:
+    build:
+      context: microservices/api-gateway
+      dockerfile: Dockerfile
+    image: pk-api-gateway:1.0.0
+    ports:
+      - "${GATEWAY_PORT:-8080}:8080"
+    environment:
+      PORT: 8080
+      PK_TENANT_ID: ${PK_TENANT_ID:-pk}
+      ADMISSIONS_CORE_URL: http://admissions-core:8000
+      WEB_CLIENT_URL: http://web-client:8001
+      NOTIFICATION_AUDIT_URL: http://notification-audit:8002
+      PK_INTERNAL_EVENT_TOKEN: ${PK_INTERNAL_EVENT_TOKEN:-pk-local-internal-mesh-token-change-me}
+      GATEWAY_RATE_LIMIT_PER_MIN: ${GATEWAY_RATE_LIMIT_PER_MIN:-300}
+    depends_on:
+      - admissions-core
+      - web-client
+      - notification-audit
+    networks:
+      - edge-net
+      - mesh-net
+
+# Segmentacja sieci: brzegowa (edge-net), wewnętrzna szyna usług (mesh-net) oraz izolowane sieci baz danych.
+networks:
+  edge-net:
+    driver: bridge
+  mesh-net:
+    driver: bridge
+    internal: true
+  admissions-db-net:
+    driver: bridge
+    internal: true
+  audit-db-net:
+    driver: bridge
+    internal: true
+
+volumes:
+  kafka_data:
+  admissions_pgdata:
+  audit_pgdata:
+  admissions_files:

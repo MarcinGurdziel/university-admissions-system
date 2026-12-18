@@ -1,0 +1,238 @@
+{% extends "web/base.html" %}
+{% load pk_icons %}
+{% block title %}Zgłoszenie · {{ app.name }}{% endblock %}
+{% block content %}
+<div style="margin-bottom:14px;">
+  <a href="/zgloszenia" class="btn btn-secondary btn-sm">← Wróć do moich zgłoszeń</a>
+</div>
+
+<div class="card" style="border-top:5px solid {{ app.color }};">
+  <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap;">
+    <div style="display:flex; gap:16px; align-items:flex-start;">
+      {% if app.photo %}
+        <img class="student-photo" style="width:86px; height:112px;" src="/pliki/zdjecie/{{ app.photo.id }}" alt="Zdjęcie kandydata">
+      {% endif %}
+      <div>
+        <div class="btn-row" style="margin-bottom:6px;">
+          <span class="chip chip-{{ app.tone }}">{{ app.status_label }}</span>
+          <span class="chip chip-muted">{{ app.degree }} · {{ app.mode }} · tura {{ app.round }}</span>
+          <span class="chip {% if app.photo_approved %}chip-teal{% elif app.photo %}chip-warn{% else %}chip-muted{% endif %}">
+            {% if app.photo_approved %}Zdjęcie zaakceptowane{% elif app.photo %}Zdjęcie do akceptacji{% else %}Brak zdjęcia w profilu{% endif %}
+          </span>
+        </div>
+        <h1 style="margin:0 0 4px; font-size:24px; color:var(--pk-navy);">{{ app.name }}</h1>
+        <div class="field-hint">
+          Złożono: {{ app.submitted_fmt }}
+          {% if app.submitted_at %} · Numer referencyjny: <code>{{ app.public_id|slice:":8"|upper }}</code>{% endif %}
+        </div>
+      </div>
+    </div>
+    {% if app.sworn_at %}
+      <a class="btn btn-teal" href="/zgloszenia/{{ app.id }}/legitymacja">Podgląd legitymacji →</a>
+    {% endif %}
+  </div>
+
+  {% if app.status_help %}
+    <p style="margin:12px 0 0; font-size:14px; color:var(--pk-muted);">{{ app.status_help }}</p>
+  {% endif %}
+  {% if app.feedback %}
+    <div class="alert alert-warn" style="margin-top:12px;">Wiadomość komisji: {{ app.feedback }}</div>
+  {% endif %}
+</div>
+
+{% if app.status == 'confirmed' and app.degree != 'PG' and offer.launch_ready %}
+  <div class="card" style="border-color:#9AD1BF; background:#EFFAF5;">
+    <span class="chip chip-teal" style="margin-bottom:6px;">{% if offer.state == 'launched' %}Kierunek uruchomiony{% else %}Minimum uruchomienia osiągnięte{% endif %}</span>
+    <h2 class="card-title">Przygotuj się do pierwszych zajęć</h2>
+    <div class="btn-row">
+      <a class="btn btn-secondary btn-sm" href="{{ onboarding_links.plan }}" target="_blank" rel="noopener noreferrer">{% nav_icon 'external' 14 %} {% if onboarding_links.has_plan %}Plan zajęć wydziału{% else %}Informacje dla studentów{% endif %}</a>
+      <a class="btn btn-secondary btn-sm" href="{{ onboarding_links.accounts }}" target="_blank" rel="noopener noreferrer">{% nav_icon 'external' 14 %} Aktywacja konta PK</a>
+      <a class="btn btn-secondary btn-sm" href="{{ onboarding_links.delta }}" target="_blank" rel="noopener noreferrer">{% nav_icon 'external' 14 %} Delta</a>
+      <a class="btn btn-secondary btn-sm" href="{{ onboarding_links.adapciak }}" target="_blank" rel="noopener noreferrer">{% nav_icon 'external' 14 %} Adapciak</a>
+    </div>
+  </div>
+{% endif %}
+
+<div class="grid-2">
+  <div class="card">
+    <h2 class="card-title">Dokumenty zgłoszenia</h2>
+    <p class="card-subtitle">Dokumenty z profilu podpinają się automatycznie przy złożeniu; potwierdzenie przelewu należy do tego zgłoszenia.</p>
+    {% for row in doc_rows %}
+      <div class="doc-row">
+        <div style="min-width:0; flex:1;">
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <strong>{{ row.title }}</strong>
+            {% if row.required %}<span class="chip chip-warn">Wymagane</span>{% endif %}
+          </div>
+          {% if row.doc %}
+            <div class="field-hint" style="margin-top:2px;">
+              {% if row.doc.from_profile %}Podpięto z profilu · {% endif %}v{{ row.doc.revision }} · {{ row.doc.name }}
+            </div>
+          {% else %}
+            <span class="chip chip-danger" style="margin-top:4px;">Brak pliku</span>
+          {% endif %}
+        </div>
+        <div class="btn-row" style="flex-shrink:0;">
+          {% if row.doc %}
+            <a class="btn btn-secondary btn-sm" href="{{ row.doc.view_url }}" target="_blank" rel="noopener noreferrer">Podgląd</a>
+          {% endif %}
+          {% if editable %}
+            {% if row.kind == 'fee' %}
+              <form method="post" action="/zgloszenia/{{ app.id }}" enctype="multipart/form-data">
+                {% csrf_token %}
+                <input type="hidden" name="op" value="upload_fee">
+                <label class="btn btn-secondary btn-sm upload-btn">
+                  {% nav_icon 'upload' 14 %}
+                  <span>{% if row.doc %}Zastąp przelew…{% else %}Dodaj przelew…{% endif %}</span>
+                  <input type="file" name="file" accept=".pdf,.png,.jpg,.jpeg" required
+                         onchange="this.previousElementSibling.textContent='Wysyłanie…'; this.form.submit();">
+                </label>
+              </form>
+            {% elif row.profile_kind %}
+              <form method="post" action="/profil/dokument" enctype="multipart/form-data">
+                {% csrf_token %}
+                <input type="hidden" name="kind" value="{{ row.profile_kind }}">
+                <input type="hidden" name="next" value="/zgloszenia/{{ app.id }}">
+                <label class="btn btn-secondary btn-sm upload-btn">
+                  {% nav_icon 'upload' 14 %}
+                  <span>{% if row.doc %}Zastąp w profilu…{% else %}Dodaj do profilu…{% endif %}</span>
+                  <input type="file" name="file" accept=".pdf,.png,.jpg,.jpeg" required
+                         onchange="this.previousElementSibling.textContent='Wysyłanie…'; this.form.submit();">
+                </label>
+              </form>
+            {% endif %}
+          {% endif %}
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">Dane zgłoszenia i wynik</h2>
+    {% if app.result %}
+      <div class="card card-tight" style="background:#F3F8FE; border-color:#C7DCF2; margin-bottom:14px;">
+        <div class="btn-row" style="justify-content:space-between; margin-bottom:6px;">
+          <span class="chip chip-info">Tura {{ app.result.round }} · wersja {{ app.result.version }}</span>
+          <span class="chip {% if app.result.decision == 'qualified' %}chip-teal{% else %}chip-warn{% endif %}">
+            {% if app.result.decision == 'qualified' %}Zakwalifikowano{% else %}Lista rezerwowa{% endif %}
+          </span>
+        </div>
+        <div style="font-size:24px; font-weight:800; color:var(--pk-navy);">
+          Miejsce {{ app.result.rank }} · {% if app.result.score %}{{ app.result.score }}{% else %}kolejność zgłoszeń{% endif %}
+        </div>
+        {% if app.result.explanation.formula %}
+          <div class="field-hint" style="margin-top:4px;">Wzór: <code>{{ app.result.explanation.formula }}</code></div>
+        {% endif %}
+      </div>
+    {% elif app.preview %}
+      <div class="card card-tight" style="background:#F8FAFD; margin-bottom:14px;">
+        <div class="field-hint">Podgląd punktacji ze złożonych danych</div>
+        <div style="font-size:18px; font-weight:700; color:var(--pk-navy);">{{ app.preview.formula|default:"Obliczany według regulaminu oferty" }}</div>
+      </div>
+    {% endif %}
+
+    {% if editable %}
+      <form method="post" action="/zgloszenia/{{ app.id }}">
+        {% csrf_token %}
+        <input type="hidden" name="expected_round" value="{{ offer.round|default:'' }}">
+        {% if offer.portfolio_required or offer.portfolio_bonus %}
+          <div class="field">
+            <label for="id_portfolio_url">Link do portfolio (np. repozytorium GitHub)</label>
+            <input id="id_portfolio_url" name="portfolio_url" type="url" value="{{ app.portfolio_url }}" placeholder="https://github.com/...">
+          </div>
+        {% endif %}
+        {% if app.degree == 'I' %}
+          <label class="check-row">
+            <input type="checkbox" name="bonus_claimed"{% if app.bonus_claimed %} checked{% endif %}>
+            Zgłaszam osiągnięcie / olimpiadę (premia D — wymaga załącznika i weryfikacji komisji)
+          </label>
+        {% endif %}
+        <div class="btn-row" style="margin-top:14px;">
+          <button type="submit" name="op" value="save_draft" class="btn btn-secondary">Zapisz szkic</button>
+          <button type="submit" name="op" value="submit" class="btn">Złóż zgłoszenie do komisji →</button>
+        </div>
+      </form>
+    {% endif %}
+
+    <div class="btn-row" style="margin-top:16px;">
+      {% if app.status == 'qualified' and not app.campaign_closed %}
+        <form method="post" action="/zgloszenia/{{ app.id }}">
+          {% csrf_token %}
+          <input type="hidden" name="op" value="confirm">
+          <button type="submit" class="btn btn-teal">Potwierdzam przyjęcie na studia ✓</button>
+        </form>
+      {% endif %}
+      {% if can_continue %}
+        <form method="post" action="/zgloszenia/{{ app.id }}">
+          {% csrf_token %}
+          <input type="hidden" name="op" value="continue">
+          <button type="submit" class="btn">Zgłoś ponownie w bieżącej turze →</button>
+        </form>
+      {% endif %}
+      {% if can_withdraw %}
+        <div x-data="{ confirmWithdraw: false }">
+          <button type="button" class="btn btn-danger btn-sm" @click="confirmWithdraw = true">Wycofaj zgłoszenie</button>
+          <div class="modal-backdrop" x-show="confirmWithdraw" x-cloak @click.self="confirmWithdraw = false" @keydown.escape.window="confirmWithdraw = false" role="dialog" aria-modal="true" aria-label="Potwierdzenie wycofania zgłoszenia">
+            <div class="modal-card">
+              <h2 class="card-title">Wycofać zgłoszenie?</h2>
+              <p class="card-subtitle">Zgłoszenie na kierunek <strong>{{ app.name }}</strong> zostanie oznaczone jako wycofane. Operacji nie można cofnąć.</p>
+              <div class="btn-row" style="justify-content:flex-end;">
+                <button type="button" class="btn btn-secondary btn-sm" @click="confirmWithdraw = false">Anuluj</button>
+                <form method="post" action="/zgloszenia/{{ app.id }}" style="margin:0;">
+                  {% csrf_token %}
+                  <input type="hidden" name="op" value="withdraw">
+                  <button type="submit" class="btn btn-danger btn-sm">Tak, wycofaj zgłoszenie</button>
+                </form>
+              </div>
+            </div>
+          </div>
+        </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+{% if app.can_oath %}
+  <div class="card" style="border-color:#9AD1BF; background:#EFFAF5;">
+    <h2 class="card-title">Witaj w społeczności akademickiej — złóż ślubowanie</h2>
+    <blockquote style="margin:10px 0 14px; padding:14px 18px; background:#fff; border-left:4px solid var(--pk-teal); border-radius:0 10px 10px 0; font-size:15px;">
+      {{ oath_text }}
+    </blockquote>
+    <form method="post" action="/zgloszenia/{{ app.id }}">
+      {% csrf_token %}
+      <input type="hidden" name="op" value="oath">
+      <label class="check-row" style="margin-bottom:12px;">
+        <input type="checkbox" name="accepted" required>
+        Zapoznałem(-am) się z treścią i składam ślubowanie studenckie
+      </label>
+      <button type="submit" class="btn btn-teal">Złóż ślubowanie ✓</button>
+    </form>
+  </div>
+{% endif %}
+
+{% if history_rows %}
+  <div class="card">
+    <h2 class="card-title">Historia opublikowanych wyników</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Tura</th><th>Wersja</th><th>Data publikacji</th><th>Miejsce</th><th>Wynik</th><th>Decyzja</th><th>Uzasadnienie</th></tr>
+        </thead>
+        <tbody>
+          {% for r in history_rows %}
+            <tr>
+              <td>Tura {{ r.round }}</td>
+              <td>v{{ r.version }}</td>
+              <td>{{ r.published_fmt }}</td>
+              <td><strong>{{ r.rank }}</strong></td>
+              <td>{{ r.score|default:"kolejność" }}</td>
+              <td><span class="chip {% if r.decision == 'qualified' %}chip-teal{% else %}chip-warn{% endif %}">{% if r.decision == 'qualified' %}Zakwalifikowano{% else %}Rezerwa{% endif %}</span></td>
+              <td>{{ r.reason }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+{% endif %}
+{% endblock %}

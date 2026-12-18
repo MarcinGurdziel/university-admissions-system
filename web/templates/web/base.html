@@ -1,0 +1,182 @@
+{% load pk_icons %}<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Rekrutacja PK{% endblock %} · Politechnika Krakowska</title>
+  <link rel="icon" href="/assets/pk.ico">
+  <link rel="stylesheet" href="/static/web/css/app.css">
+  <script defer src="/static/web/vendor/htmx.min.js"></script>
+  <script defer src="/static/web/vendor/alpine.min.js"></script>
+  {% block head %}{% endblock %}
+</head>
+<body x-data="{ menuOpen: false, accountOpen: false, aboutOpen: false }"
+      @keydown.escape.window="aboutOpen = false; accountOpen = false; menuOpen = false"
+      hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
+  <a href="#main-content" class="skip-link">Przejdź do treści głównej</a>
+  <div class="htmx-progress" aria-hidden="true"></div>
+  <div class="sidebar-backdrop" :class="{ open: menuOpen }" @click="menuOpen = false"></div>
+  <div class="app-shell">
+    <aside class="sidebar" :class="{ open: menuOpen }" aria-label="Nawigacja główna">
+      <div class="sidebar-brand">
+        <div class="sidebar-logo"><img src="/assets/pk.png" alt="Sygnet PK"></div>
+        <div>
+          <div class="sidebar-title">Politechnika</div>
+          <div class="sidebar-subtitle">Krakowska</div>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav-groups" aria-label="Menu portalu">
+        {% for section_title, items in nav_sections %}
+          <div>
+            <div class="sidebar-section{% if not forloop.first %} sidebar-section--secondary{% endif %}">{{ section_title }}</div>
+            <ul class="nav-list">
+              {% for key, label, href, badge in items %}
+                <li>
+                  <a class="nav-link{% if active_nav == key %} active{% endif %}"
+                     href="{{ href }}"
+                     {% if active_nav == key %}aria-current="page"{% endif %}
+                     @click="menuOpen = false">
+                    <span class="nav-link-inner">
+                      {% nav_icon key 18 %}
+                      <span>{{ label }}</span>
+                    </span>
+                    {% if key == 'notifications' %}
+                      <span id="nav-unread-badge" class="nav-red-dot" title="Nieprzeczytane powiadomienia: {{ badge }}"{% if not badge %} style="display:none;"{% endif %}></span>
+                    {% endif %}
+                  </a>
+                </li>
+              {% endfor %}
+            </ul>
+          </div>
+        {% endfor %}
+      </nav>
+
+      <div class="sidebar-footer sidebar-footer--compact">
+        <button type="button" class="sidebar-about-btn" @click="aboutOpen = true">
+          © O aplikacji · v{{ app_version }}
+        </button>
+      </div>
+    </aside>
+
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" class="mobile-toggle" @click="menuOpen = !menuOpen" aria-label="Otwórz menu">☰</button>
+          {% if campaign %}
+            <div class="topbar-clock" title="Aktualny czas naboru na serwerze">
+              {% nav_icon 'timeline' 14 %}
+              <span><span class="topbar-clock-prefix">Czas naboru: </span><strong>{{ campaign_now_fmt }}</strong></span>
+            </div>
+            {% if web_user and has_multiple_campaigns %}
+              <span class="topbar-edition-pill">· <strong>{{ campaign.name }}</strong>{% if campaign.closed %} (archiwum){% endif %}</span>
+            {% endif %}
+          {% endif %}
+        </div>
+
+        <div class="topbar-right">
+          {% if web_user %}
+            <div class="user-menu" @click.outside="accountOpen = false">
+              <button type="button" class="user-menu-btn" @click="accountOpen = !accountOpen"
+                      :aria-expanded="accountOpen.toString()" aria-haspopup="menu">
+                <span class="user-avatar" aria-hidden="true">{{ web_user.first_name|slice:":1" }}{{ web_user.last_name|slice:":1" }}</span>
+                <span>{{ web_user.first_name }} {{ web_user.last_name }}</span>
+                <span class="user-role-tag">{{ web_user.get_role_display }}</span>
+                <span style="font-size:10px; color:var(--pk-muted);" aria-hidden="true">▾</span>
+              </button>
+
+              <div class="user-dropdown" x-show="accountOpen" x-cloak role="menu">
+                <div class="user-dropdown-head">
+                  <div class="user-dropdown-name">{{ web_user.first_name }} {{ web_user.last_name }}</div>
+                  <div class="user-dropdown-sub">{{ web_user.email }} · {{ web_user.get_role_display }}</div>
+                </div>
+
+                {% if has_multiple_campaigns %}
+                  <div class="user-dropdown-section">
+                    <form method="post" action="/edycja">
+                      {% csrf_token %}
+                      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                      <label for="edition-select">Edycja naboru</label>
+                      <select id="edition-select" name="campaign_id" class="inline-input" style="padding:6px 28px 6px 8px; font-size:12.5px;" onchange="this.form.submit()">
+                        {% for item in campaigns %}
+                          <option value="{{ item.id }}"{% if campaign and item.id == campaign.id %} selected{% endif %}>
+                            {{ item.name }}{% if item.closed %} • archiwum{% endif %}
+                          </option>
+                        {% endfor %}
+                      </select>
+                    </form>
+                  </div>
+                {% endif %}
+
+                {% if web_role == 'candidate' %}
+                  <a class="user-dropdown-item" href="/profil" role="menuitem">
+                    {% nav_icon 'profile' 16 %} <span>Mój profil</span>
+                  </a>
+                {% endif %}
+                <a class="user-dropdown-item" href="/bezpieczenstwo" role="menuitem">
+                  {% nav_icon 'security' 16 %} <span>Bezpieczeństwo (2FA)</span>
+                </a>
+                <button type="button" class="user-dropdown-item" @click="accountOpen = false; aboutOpen = true" role="menuitem">
+                  <span style="width:16px; text-align:center;">©</span> <span>O aplikacji</span>
+                </button>
+                <div class="user-dropdown-divider"></div>
+                <form method="post" action="/wyloguj" style="margin:0;">
+                  {% csrf_token %}
+                  <button type="submit" class="user-dropdown-item user-dropdown-item--danger" role="menuitem">
+                    <span>← Wyloguj się</span>
+                  </button>
+                </form>
+              </div>
+            </div>
+          {% else %}
+            <a class="btn btn-secondary btn-sm guest-register-btn" href="/rejestracja">Utwórz konto</a>
+            <a class="btn btn-sm" href="/logowanie">Zaloguj się →</a>
+          {% endif %}
+        </div>
+      </header>
+
+      {% if web_user %}
+        <div id="sync-container"
+             hx-get="/sync?rev={{ workspace_revision }}&unread={{ unread_count }}"
+             hx-trigger="every 5s"
+             hx-swap="innerHTML"></div>
+      {% endif %}
+
+      <main id="main-content" class="page-wrap" tabindex="-1">
+        {% if flash %}
+          <div class="alert alert-{{ flash.level }}" role="status">
+            <span>{{ flash.text }}</span>
+          </div>
+        {% endif %}
+        {% block content %}{% endblock %}
+      </main>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" x-show="aboutOpen" x-cloak @click.self="aboutOpen = false" role="dialog" aria-modal="true" aria-label="O aplikacji Rekrutacja PK">
+    <div class="modal-card">
+      <div style="display:flex; align-items:center; gap:14px; margin-bottom:14px;">
+        <div style="width:52px; height:52px; border-radius:10px; border:1px solid var(--pk-border); display:flex; align-items:center; justify-content:center; padding:6px;">
+          <img src="/assets/pk.png" alt="Sygnet PK" style="width:36px; height:36px; object-fit:contain;">
+        </div>
+        <div>
+          <h2 style="margin:0; font-size:20px; color:var(--pk-navy);">Rekrutacja PK</h2>
+          <div class="field-hint">Wersja {{ app_version }} · Rok akademicki 2026/2027</div>
+        </div>
+      </div>
+      {% faculty_ribbon 6 False %}
+      <p style="margin:14px 0 8px; font-size:13.5px; color:var(--pk-text);">
+        Portal rekrutacyjny Politechniki Krakowskiej dla kandydatów, gości oraz komisji rekrutacyjnej.
+        Administracja systemem odbywa się z poziomu aplikacji desktopowej.
+      </p>
+      <p style="margin:0 0 16px; font-size:12.5px; color:var(--pk-muted);">
+        © Piotr Grodny i Marcin Gurdziel · Projekt akademicki z przykładowymi danymi i terminami.
+      </p>
+      <div style="display:flex; justify-content:flex-end;">
+        <button type="button" class="btn btn-sm" @click="aboutOpen = false">Zamknij</button>
+      </div>
+    </div>
+  </div>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,41 @@
+{% extends "web/base.html" %}
+{% block title %}Ranking na żywo{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Ranking na żywo</h1>
+    <p class="page-desc">Wybierz ofertę, aby zobaczyć bieżącą punktację aktualizowaną co 5 sekund, granicę przyjęcia oraz opublikowane listy.</p>
+  </div>
+</div>
+
+<div class="grid-metrics">
+  <div class="card card-tight" style="margin:0;"><div class="metric-val" style="color:var(--pk-royal);">{{ insights.applications }}</div><div class="metric-lbl">Złożone zgłoszenia</div></div>
+  <div class="card card-tight" style="margin:0;"><div class="metric-val" style="color:var(--pk-warn);">{{ insights.pending }}</div><div class="metric-lbl">Do weryfikacji</div></div>
+  <div class="card card-tight" style="margin:0;"><div class="metric-val" style="color:var(--pk-teal);">{{ insights.confirmed }}</div><div class="metric-lbl">Potwierdzone miejsca</div></div>
+</div>
+
+<form class="filter-bar"
+      hx-get="/komisja/ranking"
+      hx-target="#ranking-list-container"
+      hx-trigger="input changed delay:200ms from:input, change from:select"
+      hx-push-url="true">
+  <input type="text" name="q" value="{{ filters.q }}" placeholder="Szukaj kierunku…" class="inline-input" aria-label="Szukaj kierunku w rankingu">
+  <select name="faculty" class="inline-input" aria-label="Wydział">
+    <option value="">Wszystkie wydziały</option>
+    {% for fac in faculties %}<option value="{{ fac.code }}"{% if filters.faculty == fac.code %} selected{% endif %}>{{ fac.code }}</option>{% endfor %}
+  </select>
+  <select name="degree" class="inline-input" aria-label="Stopień">
+    <option value="">Wszystkie stopnie</option>
+    {% for code, lbl in degrees %}<option value="{{ code }}"{% if filters.degree == code %} selected{% endif %}>{{ lbl }}</option>{% endfor %}
+  </select>
+  <select name="mode" class="inline-input" aria-label="Tryb">
+    <option value="">Wszystkie tryby</option>
+    {% for code, lbl in modes %}<option value="{{ code }}"{% if filters.mode == code %} selected{% endif %}>{{ lbl }}</option>{% endfor %}
+  </select>
+  <a href="/komisja/ranking" class="btn btn-secondary btn-sm filter-clear-btn">Wyczyść</a>
+</form>
+
+<div id="ranking-list-container">
+  {% include "web/commission/partials/ranking_list.html" %}
+</div>
+{% endblock %}

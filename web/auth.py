@@ -1,0 +1,160 @@
+"""Uwierzytelnianie oparte na ciasteczkach oraz komunikaty flash dla portalu webowego.
+
+Wykorzystuje istniejący model admissions.models.Session (brak dodatkowych tabel w bazie;
+zachowanie spójności schematu N02/N10). Ściśle ogranicza dostęp do portalu webowego do ról
+„candidate” oraz „commission” (administratorzy korzystają wyłącznie z aplikacji desktopowej).
+"""
+from functools import wraps
+import hashlib
+from urllib.parse import urlencode
+from django.core.cache import cache
+from django.core.signing import BadSignature, SignatureExpired, TimestampSigner
+from django.http import HttpResponse
+from django.shortcuts import redirect, render
+from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
+from admissions.models import Campaign, Session
+from admissions import services
+from server.middleware import client_ip
+
+COOKIE_NAME = 'pk_session'
+FLASH_COOKIE = 'pk_flash'
+CAMPAIGN_COOKIE = 'pk_campaign'
+WEB_ALLOWED_ROLES = ('candidate', 'commission')
+_signer = TimestampSigner(salt='pk-web-flash')
+
+
+def get_web_session(request):
+    """Weryfikuje ciasteczko sesyjne (SHA-256) i wymusza izolację ról dozwolonych w portalu webowym."""
+    raw = request.COOKIES.get(COOKIE_NAME, '')
+    if not raw or len(raw) > 200:
+        return None, None
+    digest = hashlib.sha256(raw.encode('utf-8')).hexdigest()
+    session = (Session.objects.select_related('user')
+               .filter(key_hash=digest, expires_at__gt=timezone.now(), user__is_active=True)
+               .first())
+    if not session or session.user.role not in WEB_ALLOWED_ROLES:
+        return None, None
+    return session.user, session
+
+
+def attach_web_user(request):
+    if not hasattr(request, 'web_user'):
+        user, session = get_web_session(request)
+        request.web_user = user
+        request.web_session = session
+    return request.web_user
+
+
+def set_session_cookie(response, raw_token, request):
+    """Zapisuje ciasteczko sesji z flagami HttpOnly, SameSite=Lax oraz Secure przy HTTPS."""
+    response.set_cookie(
+        COOKIE_NAME, raw_token,
+        max_age=4 * 3600, httponly=True, samesite='Lax',
+        secure=request.is_secure(), path='/',
+    )
+    return response
+
+
+def clear_session_cookie(response):
+    response.delete_cookie(COOKIE_NAME, path='/', samesite='Lax')
+    return response
+
+
+def set_flash(response, message, level='info', request=None):
+    payload = _signer.sign_object({'level': level, 'text': str(message)})
+    response.set_cookie(
+        FLASH_COOKIE, payload,
+        max_age=60, httponly=True, samesite='Lax',
+        secure=bool(request and request.is_secure()), path='/',
+    )
+    return response
+
+
+def consume_flash(request):
+    raw = request.COOKIES.get(FLASH_COOKIE, '')
+    if not raw:
+        return None
+    try:
+        data = _signer.unsign_object(raw, max_age=60)
+        if isinstance(data, dict) and 'text' in data:
+            return data
+    except (BadSignature, SignatureExpired, ValueError):
+        pass
+    return None
+
+
+def redirect_with_flash(url, message, level='success', request=None):
+    response = redirect(url)
+    return set_flash(response, message, level=level, request=request)
+
+
+def safe_redirect_target(request, target, default='/'):
+    """Waliduje docelowy adres przekierowania, chroniąc przed podatnością Open Redirect."""
+    raw = (target or '').strip()
+    if raw and not raw.startswith('//') and '\\' not in raw and url_has_allowed_host_and_scheme(
+        raw, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+    ):
+        return raw
+    return default
+
+
+def _bump_rate_counter(key, limit, window):
+    if cache.add(key, 1, timeout=window):
+        return False
+    try:
+        count = cache.incr(key)
+    except ValueError:
+        cache.set(key, 1, timeout=window)
+        return False
+    return count > limit
+
+
+def login_rate_limited(request, *, scope='login', limit=40, window=60, account='', account_limit=20):
+    """Ogranicza liczbę prób (rate limiting) osobno dla adresu IP klienta i dla wskazanego konta."""
+    ip_key = f'web-throttle:{scope}:ip:{client_ip(request)}'
+    if _bump_rate_counter(ip_key, limit, window):
+        return True
+    acct = (account or '').strip().lower()
+    if acct:
+        acct_digest = hashlib.sha256(acct.encode('utf-8')).hexdigest()[:24]
+        acct_key = f'web-throttle:{scope}:acct:{acct_digest}'
+        if _bump_rate_counter(acct_key, account_limit, window):
+            return True
+    return False
+
+
+def selected_campaign(request):
+    value = request.GET.get('campaign_id') or request.POST.get('campaign_id') or request.COOKIES.get(CAMPAIGN_COOKIE)
+    if value and str(value).isdigit():
+        found = Campaign.objects.filter(pk=int(value)).first()
+        if found:
+            return found
+    return services.current_campaign()
+
+
+def web_view(roles=None):
+    """Dekorator widoków portalu: dołącza web_user/web_session, egzekwuje izolację ról i obsługuje przekierowania HTMX."""
+    def decorator(view_func):
+        @wraps(view_func)
+        def wrapped(request, *args, **kwargs):
+            user = attach_web_user(request)
+            if roles is not None:
+                if user is None:
+                    login_url = '/logowanie?' + urlencode({'next': request.get_full_path()})
+                    if request.headers.get('HX-Request') == 'true':
+                        resp = HttpResponse(status=401)
+                        resp['HX-Redirect'] = login_url
+                        return resp
+                    return redirect(login_url)
+                if user.role not in roles:
+                    return render(request, 'web/error.html', {
+                        'title': 'Brak uprawnień',
+                        'message': 'Ta część portalu jest niedostępna dla Twojej roli.',
+                    }, status=403)
+            response = view_func(request, *args, **kwargs)
+            if request.COOKIES.get(FLASH_COOKIE) and FLASH_COOKIE not in response.cookies:
+                response.delete_cookie(FLASH_COOKIE, path='/', samesite='Lax')
+            return response
+        return wrapped
+    return decorator

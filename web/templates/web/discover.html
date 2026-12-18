@@ -1,0 +1,44 @@
+{% extends "web/base.html" %}
+{% block title %}Odkryj PK{% endblock %}
+{% block content %}
+<section class="hero">
+  <div class="hero-bg" style="background-image:url('{{ hero.image_url }}');"></div>
+  <div class="hero-overlay"></div>
+  <div class="hero-content">
+    <h1>{{ hero.title }}</h1>
+    <p>{{ hero.subtitle }}</p>
+    <div class="btn-row">
+      <a class="btn btn-secondary" href="/kierunki">Przeglądaj kierunki →</a>
+      <a class="btn btn-secondary" href="/wykladowcy">Poznaj wykładowców</a>
+      {% if not web_user %}
+        <a class="btn" href="/rejestracja">Załóż konto kandydata</a>
+      {% endif %}
+    </div>
+  </div>
+</section>
+{% if hero.credit_text %}
+  <div class="credit-line">
+    {% if hero.credit_url %}<a href="{{ hero.credit_url }}" target="_blank" rel="noopener noreferrer">{{ hero.credit_text }}</a>{% else %}{{ hero.credit_text }}{% endif %}
+  </div>
+{% endif %}
+
+<div class="card">
+  <h2 class="card-title">Zaplanuj studia</h2>
+  <p class="card-subtitle">Oficjalne materiały informacyjne Politechniki Krakowskiej.</p>
+  <div class="btn-row">
+    <a class="btn btn-secondary" href="{{ informator_url }}" target="_blank" rel="noopener noreferrer">Informator 2027/28 ↗</a>
+    <a class="btn btn-secondary" href="{{ syllabus_url }}" target="_blank" rel="noopener noreferrer">Programy i sylabusy ↗</a>
+    <a class="btn btn-secondary" href="{{ pg_source }}" target="_blank" rel="noopener noreferrer">Oferta podyplomowa ↗</a>
+  </div>
+</div>
+
+<div class="grid-2">
+  {% for title, desc, action_label, url in cards %}
+    <div class="card" style="display:flex; flex-direction:column; margin-bottom:0;">
+      <h3 class="card-title">{{ title }}</h3>
+      <p class="card-subtitle" style="flex:1;">{{ desc }}</p>
+      <div><a class="btn btn-secondary btn-sm" href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ action_label }} ↗</a></div>
+    </div>
+  {% endfor %}
+</div>
+{% endblock %}

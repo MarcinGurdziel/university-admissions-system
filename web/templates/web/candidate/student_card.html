@@ -1,0 +1,41 @@
+{% extends "web/base.html" %}
+{% block title %}Podgląd legitymacji{% endblock %}
+{% block content %}
+<div style="margin-bottom:14px;">
+  <a href="/zgloszenia/{{ app.id }}" class="btn btn-secondary btn-sm">← Wróć do zgłoszenia</a>
+</div>
+
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Twoja legitymacja — podgląd projektu</h1>
+    <p class="page-desc">Gratulacje! Każdy wielki projekt zaczyna się od ciekawości.</p>
+  </div>
+</div>
+
+<div class="student-id-card">
+  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:16px;">
+    <div style="display:flex; align-items:center; gap:10px;">
+      <img src="/assets/pk.png" alt="PK" style="width:36px; height:36px; object-fit:contain;">
+      <strong style="font-size:18px; color:var(--pk-navy); letter-spacing:0.03em;">POLITECHNIKA KRAKOWSKA</strong>
+    </div>
+    <span class="chip chip-warn">WZÓR DEMONSTRACYJNY · NIE JEST DOKUMENTEM</span>
+  </div>
+  <div style="display:flex; gap:22px; align-items:flex-start; flex-wrap:wrap;">
+    {% if app.photo %}
+      <img class="student-photo" style="width:138px; height:178px;" src="/pliki/zdjecie/{{ app.photo.id }}" alt="Zdjęcie studenta">
+    {% endif %}
+    <div style="display:flex; flex-direction:column; gap:6px; flex:1; min-width:220px;">
+      <div style="font-size:23px; font-weight:800; color:var(--pk-navy);">{{ app.candidate }}</div>
+      <div style="font-size:15px; font-weight:700; color:var(--pk-muted);">Nr albumu: {{ app.student_number }}</div>
+      <div style="font-size:16px; font-weight:700; color:var(--pk-navy); margin-top:4px;">{{ app.name }}</div>
+      <div style="font-size:13px; color:var(--pk-muted);">{{ app.degree }} stopień · {{ app.mode }}</div>
+      {% if app.card_valid_until %}
+        <div style="margin-top:8px; font-size:14px; font-weight:700; color:var(--pk-teal);">
+          Ważność od {{ app.card_valid_from_fmt }} do {{ app.card_valid_until_fmt }}
+        </div>
+      {% endif %}
+      <div class="field-hint">Ślubowanie złożono: {{ app.sworn_fmt }}</div>
+    </div>
+  </div>
+</div>
+{% endblock %}

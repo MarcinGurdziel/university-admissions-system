@@ -1,0 +1,290 @@
+{% extends "web/base.html" %}
+{% load pk_icons %}
+{% block title %}Mój profil{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Mój profil</h1>
+    <p class="page-desc">Dane zapisujesz raz — trafiają do każdego nowego zgłoszenia. Późniejsza podmiana zdjęcia lub pliku nie przepisuje wysłanej historii.</p>
+  </div>
+  <div class="btn-row" style="flex-shrink:0;">
+    {% if demo_mode and not profile.complete %}
+      <form method="post" action="/profil">
+        {% csrf_token %}
+        <input type="hidden" name="op" value="demo_identity">
+        <button type="submit" class="btn btn-secondary btn-sm">Uzupełnij dane demo</button>
+      </form>
+    {% endif %}
+    <button type="submit" form="profile-main-form" name="op" value="save" class="btn">Zapisz profil</button>
+  </div>
+</div>
+
+{% if error %}
+  <div class="alert alert-error" role="alert" id="profile-error-alert">
+    <span>{{ error }}</span>
+  </div>
+{% endif %}
+
+{{ exams_json|json_script:"profile-exams-json" }}
+{{ profile.allowed_subjects|json_script:"allowed-subjects-json" }}
+{{ profile.allowed_professions|json_script:"allowed-professions-json" }}
+
+<div class="grid-2">
+  <div class="card">
+    <h2 class="card-title">Zdjęcie kandydata</h2>
+    <p class="card-subtitle">PNG lub JPG, minimum 200 × 200 px, do 10 MB. Zdjęcie trafia do legitymacji po akceptacji przez komisję.</p>
+    <div style="display:flex; gap:16px; align-items:flex-start; flex-wrap:wrap; margin-bottom:16px;">
+      {% if profile.photo %}
+        <img class="student-photo" src="/pliki/zdjecie/{{ profile.photo.id }}" alt="Zdjęcie kandydata">
+      {% else %}
+        <div class="student-photo" style="display:flex; align-items:center; justify-content:center; color:var(--pk-muted); font-size:12px; text-align:center; padding:8px;">
+          Brak zdjęcia
+        </div>
+      {% endif %}
+      <div style="flex:1; min-width:170px;">
+        <div style="margin-bottom:8px;">
+          {% if profile.photo %}
+            <span class="chip {% if profile.photo.approved %}chip-teal{% else %}chip-warn{% endif %}">
+              {% if profile.photo.approved %}Zdjęcie zaakceptowane (v{{ profile.photo.version }}){% else %}Czeka na akceptację (v{{ profile.photo.version }}){% endif %}
+            </span>
+            <div class="field-hint" style="margin-top:4px; word-break:break-all;">{{ profile.photo.name }}</div>
+          {% else %}
+            <span class="chip chip-muted">Wymagane przed złożeniem zgłoszenia</span>
+          {% endif %}
+        </div>
+        <form method="post" action="/profil/zdjecie" enctype="multipart/form-data">
+          {% csrf_token %}
+          <label class="btn btn-secondary btn-sm upload-btn">
+            {% nav_icon 'upload' 15 %}
+            <span>{% if profile.photo %}Wybierz nowe zdjęcie…{% else %}Wybierz zdjęcie…{% endif %}</span>
+            <input type="file" name="file" accept=".png,.jpg,.jpeg" required
+                   onchange="this.previousElementSibling.textContent='Wysyłanie…'; window.__pkProfileDirty=false; this.form.submit();">
+          </label>
+        </form>
+      </div>
+    </div>
+
+    <div class="field" style="margin-bottom:0; border-top:1px solid #EEF2F7; padding-top:12px;">
+      <label for="id_notification_email">Powiadomienia e-mail (opcjonalnie)</label>
+      <input id="id_notification_email" form="profile-main-form" name="notification_email" type="email"
+             placeholder="opcjonalny adres do wiadomości z rekrutacji" value="{{ profile.notification_email }}"
+             oninput="window.__pkProfileDirty=true;">
+      <span class="field-hint">
+        {% if mail_enabled %}Serwer ma aktywną wysyłkę SMTP — powiadomienia trafią również na ten adres.
+        {% else %}Zapisz adres teraz; wysyłka ruszy po konfiguracji SMTP na serwerze.{% endif %}
+      </span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">Dokumenty w profilu</h2>
+    <p class="card-subtitle">PDF (bez hasła), PNG lub JPG do 10 MB. Podpinają się automatycznie do nowych zgłoszeń.</p>
+    {% for kind, label in profile.document_kinds %}
+      <div class="doc-row">
+        <div class="doc-row-info">
+          <strong style="font-size:13px; color:var(--pk-text); display:block;">{{ label }}</strong>
+          {% for doc in profile.documents %}
+            {% if doc.kind == kind %}
+              <span class="doc-row-name" title="v{{ doc.version }} · {{ doc.name }}">v{{ doc.version }} · {{ doc.name }}</span>
+            {% endif %}
+          {% endfor %}
+        </div>
+        <div class="doc-row-actions">
+          {% for doc in profile.documents %}
+            {% if doc.kind == kind %}
+              <a class="btn btn-secondary btn-xs" href="/pliki/profil/{{ doc.id }}" target="_blank" rel="noopener noreferrer">Podgląd</a>
+            {% endif %}
+          {% endfor %}
+          <form method="post" action="/profil/dokument" enctype="multipart/form-data">
+            {% csrf_token %}
+            <input type="hidden" name="kind" value="{{ kind }}">
+            <label class="btn btn-secondary btn-xs upload-btn">
+              {% nav_icon 'upload' 13 %}
+              <span>Dodaj / zastąp…</span>
+              <input type="file" name="file" accept=".pdf,.png,.jpg,.jpeg" required
+                     onchange="this.previousElementSibling.textContent='Wysyłanie…'; window.__pkProfileDirty=false; this.form.submit();">
+            </label>
+          </form>
+        </div>
+      </div>
+    {% endfor %}
+
+    <div class="field" style="margin-top:12px; margin-bottom:0; border-top:1px solid #EEF2F7; padding-top:12px;">
+      <label for="id_portfolio_url">Link do portfolio (np. repozytorium GitHub)</label>
+      <input id="id_portfolio_url" form="profile-main-form" name="portfolio_url" type="url"
+             placeholder="https://github.com/..." value="{{ profile.portfolio_url }}"
+             oninput="window.__pkProfileDirty=true;">
+    </div>
+  </div>
+</div>
+
+<form id="profile-main-form" method="post" action="/profil"
+      x-data="profileForm('{{ postal_suggestion|escapejs }}')"
+      @input="window.__pkProfileDirty = true"
+      @submit="window.__pkProfileDirty = false">
+  {% csrf_token %}
+  <div class="grid-2">
+    <div class="card">
+      <h2 class="card-title">Dane kandydata</h2>
+      <div class="form-grid">
+        <div class="field">
+          <label for="id_first_name">Imię *</label>
+          <input id="id_first_name" name="first_name" type="text" required value="{{ web_user.first_name }}">
+        </div>
+        <div class="field">
+          <label for="id_last_name">Nazwisko *</label>
+          <input id="id_last_name" name="last_name" type="text" required value="{{ web_user.last_name }}">
+        </div>
+      </div>
+      <div class="field">
+        <label for="id_pesel">PESEL</label>
+        <input id="id_pesel" name="pesel" type="text" maxlength="11" inputmode="numeric"
+               placeholder="{% if profile.has_pesel %}Zapisany · wpisz nowy, aby zmienić{% else %}11 cyfr{% endif %}">
+        {% if profile.has_pesel %}
+          <span class="field-hint">PESEL jest już bezpiecznie zapisany — pozostaw puste pole, aby go nie zmieniać.</span>
+        {% endif %}
+      </div>
+      <div class="field" style="margin-bottom:0;">
+        <label for="id_phone">Telefon kontaktowy *</label>
+        <input id="id_phone" name="phone" type="text" required value="{{ profile.phone }}">
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 class="card-title">Adres zamieszkania (dla akademików)</h2>
+      <div class="form-grid">
+        <div class="field">
+          <label for="id_city">Miejscowość *</label>
+          <input id="id_city" name="city" type="text" required value="{{ profile.address.city }}">
+        </div>
+        <div class="field">
+          <label for="id_postal_code">Kod pocztowy *</label>
+          <input id="id_postal_code" name="postal_code" type="text" required x-model="postalCode">
+          <template x-if="suggestion">
+            <button type="button" class="btn btn-secondary btn-sm" style="margin-top:4px;"
+                    @click="postalCode = suggestion; suggestion = ''; window.__pkProfileDirty = true;">
+              Użyj kodu z Geoportalu: <span x-text="suggestion"></span>
+            </button>
+          </template>
+        </div>
+        <div class="field">
+          <label for="id_street">Ulica</label>
+          <input id="id_street" name="street" type="text" value="{{ profile.address.street }}">
+        </div>
+        <div class="field">
+          <label for="id_building">Nr budynku *</label>
+          <input id="id_building" name="building" type="text" required value="{{ profile.address.building }}">
+        </div>
+        <div class="field" style="margin-bottom:0;">
+          <label for="id_apartment">Nr lokalu</label>
+          <input id="id_apartment" name="apartment" type="text" value="{{ profile.address.apartment }}">
+        </div>
+      </div>
+      <div style="margin-top:12px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+        {% if profile.located %}
+          <span class="chip chip-teal">Położenie ustalone · {{ distance_fmt }} od ul. Warszawskiej</span>
+        {% else %}
+          <span class="chip chip-muted">Położenie nieustalone (Geoportal)</span>
+        {% endif %}
+        <button type="submit" name="op" value="save_and_locate" class="btn btn-teal btn-sm">Zapisz i ustal położenie (Geoportal)</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <h2 class="card-title">Ukończone studia (II stopień / Podyplomowe)</h2>
+      <div class="field">
+        <label for="id_diploma">Tytuł zawodowy (np. inżynier, licencjat, magister)</label>
+        <input id="id_diploma" name="diploma" type="text" maxlength="120" value="{{ profile.diploma }}">
+      </div>
+      <div class="field" style="margin-bottom:0;">
+        <label for="id_average">Średnia ze studiów I stopnia (2,00 – 5,00)</label>
+        <input id="id_average" name="average" type="text" placeholder="np. 4.50" value="{{ profile.average }}">
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <h2 class="card-title" style="margin:0;">Wyniki matury i kwalifikacje (I stopień)</h2>
+        <button type="button" class="btn btn-secondary btn-sm" @click="addExam()" :disabled="exams.length >= 15">+ Dodaj wynik</button>
+      </div>
+      <template x-if="!exams.length">
+        <p class="card-subtitle">Brak zapisanych wyników egzaminów. Kliknij „+ Dodaj wynik”.</p>
+      </template>
+      <template x-for="(row, i) in exams" :key="i">
+        <div style="display:grid; grid-template-columns:126px 1fr 78px 36px; gap:8px; margin-bottom:8px; align-items:center;">
+          <select name="exam_level" class="inline-input" x-model="row.level" @change="fixSubject(row)">
+            <option value="basic">Podstawowy</option>
+            <option value="extended">Rozszerzony</option>
+            <option value="technical">Kwalifikacja</option>
+          </select>
+          <select name="exam_subject" class="inline-input" x-model="row.subject">
+            <template x-for="opt in optionsFor(row.level)" :key="opt">
+              <option :value="opt" :selected="opt === row.subject" x-text="opt"></option>
+            </template>
+          </select>
+          <input name="exam_value" type="text" class="inline-input" placeholder="0–100" x-model="row.value" required>
+          <button type="button" class="btn btn-secondary btn-sm" style="padding:7px;" @click="exams.splice(i, 1); window.__pkProfileDirty = true;" aria-label="Usuń wynik">✕</button>
+        </div>
+      </template>
+    </div>
+  </div>
+
+  <div class="btn-row" style="margin-bottom:18px;">
+    <button type="submit" name="op" value="save" class="btn">Zapisz profil</button>
+    <button type="submit" name="op" value="save_and_locate" class="btn btn-teal">Zapisz i ustal położenie adresu (Geoportal)</button>
+  </div>
+</form>
+
+<div class="card card-tight" style="display:flex; justify-content:space-between; align-items:center; gap:14px; flex-wrap:wrap; background:#FAFBFD;">
+  <div style="display:flex; align-items:center; gap:12px;">
+    {% nav_icon 'security' 20 %}
+    <div>
+      <strong style="color:var(--pk-navy); font-size:14px; display:block;">Bezpieczeństwo konta (weryfikacja dwuetapowa 2FA)</strong>
+      <span class="field-hint">
+        {% if web_user.totp_secret %}Weryfikacja dwuetapowa TOTP jest obecnie włączona.{% else %}Możesz dodatkowo zabezpieczyć konto kodami z aplikacji Authenticator.{% endif %}
+      </span>
+    </div>
+  </div>
+  <a class="btn btn-secondary btn-sm" href="/bezpieczenstwo">Zarządzaj bezpieczeństwem →</a>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+window.__pkProfileDirty = false;
+window.addEventListener('beforeunload', (e) => {
+  if (window.__pkProfileDirty) { e.preventDefault(); e.returnValue = ''; }
+});
+const errEl = document.getElementById('profile-error-alert');
+if (errEl) errEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+function profileForm(initialSuggestion) {
+  const subjects = JSON.parse(document.getElementById('allowed-subjects-json').textContent);
+  const professions = JSON.parse(document.getElementById('allowed-professions-json').textContent);
+  const initial = JSON.parse(document.getElementById('profile-exams-json').textContent);
+  return {
+    postalCode: '{{ profile.address.postal_code|escapejs }}',
+    suggestion: initialSuggestion || '',
+    exams: initial,
+    optionsFor(level) {
+      if (level === 'basic') return ['matematyka'];
+      if (level === 'technical') return professions;
+      return subjects;
+    },
+    fixSubject(row) {
+      const opts = this.optionsFor(row.level);
+      if (!opts.includes(row.subject)) row.subject = opts[0] || '';
+      window.__pkProfileDirty = true;
+    },
+    addExam() {
+      if (this.exams.length < 15) {
+        this.exams.push({ level: 'extended', subject: subjects[0] || 'matematyka', value: '' });
+        window.__pkProfileDirty = true;
+      }
+    }
+  };
+}
+</script>
+{% endblock %}

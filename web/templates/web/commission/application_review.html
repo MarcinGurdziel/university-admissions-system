@@ -1,0 +1,159 @@
+{% extends "web/base.html" %}
+{% block title %}Weryfikacja · {{ app.candidate }}{% endblock %}
+{% block content %}
+<div class="btn-row" style="margin-bottom:14px; justify-content:space-between;">
+  <a href="/komisja/weryfikacja" class="btn btn-secondary btn-sm">← Wróć do kolejki weryfikacji</a>
+  <div class="btn-row">
+    <a href="/komisja/ranking/{{ app.offer_id }}" class="btn btn-secondary btn-sm">Ranking tej oferty</a>
+    {% if can_correct %}
+      <a href="/komisja/korekta/{{ app.id }}" class="btn btn-secondary btn-sm">Korekta opublikowanego wyniku</a>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card" style="border-top:5px solid {{ app.color }};">
+  <div style="display:flex; gap:18px; align-items:flex-start; flex-wrap:wrap;">
+    {% if app.photo %}
+      <div>
+        <img class="student-photo" src="/pliki/zdjecie/{{ app.photo.id }}" alt="Zdjęcie kandydata">
+        <div style="margin-top:6px;">
+          <a class="btn btn-secondary btn-sm" style="width:100%;" href="/pliki/zdjecie/{{ app.photo.id }}" target="_blank" rel="noopener noreferrer">Powiększ</a>
+        </div>
+      </div>
+    {% endif %}
+    <div style="flex:1; min-width:260px;">
+      <div class="btn-row" style="margin-bottom:6px;">
+        <span class="chip chip-{{ app.tone }}">{{ app.status_label }}</span>
+        <span class="chip chip-muted">{{ app.degree }} stopień · {{ app.mode }} · tura {{ app.round }}</span>
+        <span class="chip {% if app.photo_approved %}chip-teal{% elif app.photo %}chip-warn{% else %}chip-danger{% endif %}">
+          {% if app.photo_approved %}Zdjęcie zaakceptowane (v{{ app.photo.version }}){% elif app.photo %}Zdjęcie do akceptacji (v{{ app.photo.version }}){% else %}Brak zdjęcia{% endif %}
+        </span>
+      </div>
+      <h1 style="margin:0 0 4px; font-size:24px; color:var(--pk-navy);">{{ app.candidate }} — {{ app.name }}</h1>
+      <div class="field-hint">
+        E-mail: {{ app.email }} · Złożono: {{ app.submitted_fmt }} · Ref: <code>{{ app.public_id|slice:":8"|upper }}</code> · Rewizja: {{ app.revision }}
+      </div>
+      {% if app.feedback %}
+        <div class="alert alert-warn" style="margin-top:10px; margin-bottom:0;">Ostatni komentarz: {{ app.feedback }}</div>
+      {% endif %}
+      {% if app.photo and not app.photo_approved and can_review %}
+        <form method="post" action="/komisja/weryfikacja/{{ app.id }}" style="margin-top:10px;">
+          {% csrf_token %}
+          <input type="hidden" name="op" value="approve_photo">
+          <input type="hidden" name="expected_revision" value="{{ app.revision }}">
+          <input type="hidden" name="expected_photo_id" value="{{ app.photo.id }}">
+          <button type="submit" class="btn btn-secondary btn-sm">Zaakceptuj samo zdjęcie (v{{ app.photo.version }})</button>
+        </form>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <h2 class="card-title">Załączone dokumenty i punktacja kandydata</h2>
+    {% for doc in app.documents %}
+      <div style="border-top:1px solid #EEF2F7; padding:10px 0; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+        <div>
+          <strong>{{ doc.label }}</strong>
+          <div class="field-hint">v{{ doc.revision }} · {{ doc.name }}{% if doc.from_profile %} · z profilu{% endif %}</div>
+        </div>
+        <div class="btn-row">
+          <a class="btn btn-secondary btn-sm" href="/pliki/dokument/{{ doc.id }}" target="_blank" rel="noopener noreferrer">Podgląd ↗</a>
+          <a class="btn btn-secondary btn-sm" href="/pliki/dokument/{{ doc.id }}?download=1">Pobierz ↓</a>
+        </div>
+      </div>
+    {% empty %}
+      <p class="card-subtitle">Brak załączonych dokumentów.</p>
+    {% endfor %}
+
+    {% if app.portfolio_url %}
+      <div style="border-top:1px solid #EEF2F7; padding:10px 0;">
+        <strong>Link do portfolio:</strong>
+        <a href="{{ app.portfolio_url }}" target="_blank" rel="noopener noreferrer">{{ app.portfolio_url }} ↗</a>
+      </div>
+    {% endif %}
+
+    {% if app.preview %}
+      <div class="card card-tight" style="background:#F5F9FF; margin-top:12px; margin-bottom:0;">
+        <div style="font-size:12px; font-weight:700; color:var(--pk-muted); margin-bottom:4px;">Punktacja kandydata (ze złożonej migawki danych)</div>
+        <div style="font-size:15px; font-weight:700; color:var(--pk-navy);">{{ app.preview.formula|default:"Wg reguł oferty" }}</div>
+      </div>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">Decyzja komisji</h2>
+    {% if not can_review %}
+      <div class="alert alert-info">
+        {% if has_pub %}Lista tej tury jest już opublikowana. Aby zmienić wynik, użyj ścieżki korekty wyniku.
+        {% else %}Zgłoszenie w obecnym stanie ({{ app.status_label }}) nie podlega weryfikacji.{% endif %}
+      </div>
+    {% else %}
+      <form method="post" action="/komisja/weryfikacja/{{ app.id }}"
+            x-data="{ matches: {{ app.payment_approved|yesno:'true,false' }}, amount: '' }">
+        {% csrf_token %}
+        <input type="hidden" name="expected_revision" value="{{ app.revision }}">
+        <input type="hidden" name="expected_photo_id" value="{{ app.photo.id|default:'' }}">
+
+        <label class="check-row">
+          <input type="checkbox" name="payment_matches" x-model="matches" @change="if (matches) amount = ''">
+          Kwota na potwierdzeniu przelewu jest zgodna z opłatą oferty ({{ app.fee }} zł)
+        </label>
+
+        <div class="field">
+          <label for="id_pay_amt">Kwota odczytana z przelewu (jeśli niezgodna — przy zwrocie lub odrzuceniu)</label>
+          <input id="id_pay_amt" name="payment_amount" type="text" x-model="amount" :disabled="matches" placeholder="np. 50.00">
+        </div>
+
+        {% if app.photo and not app.photo_approved %}
+          <label class="check-row">
+            <input type="checkbox" name="photo_approved" checked>
+            Obejrzałem(-am) i akceptuję zdjęcie kandydata (v{{ app.photo.version }})
+          </label>
+        {% elif app.photo_approved %}
+          <input type="hidden" name="photo_approved" value="on">
+        {% endif %}
+
+        {% if offer.portfolio_required or offer.portfolio_bonus %}
+          <div class="field" style="margin-top:8px;">
+            <label for="id_portfolio_grade">Ocena portfolio</label>
+            <select id="id_portfolio_grade" name="portfolio_grade">
+              <option value="none"{% if app.portfolio_grade == 'none' %} selected{% endif %}>Brak / nie dotyczy</option>
+              <option value="accepted"{% if app.portfolio_grade == 'accepted' %} selected{% endif %}>Zaakceptowane</option>
+              {% if offer.portfolio_bonus %}
+                <option value="excellent"{% if app.portfolio_grade == 'excellent' %} selected{% endif %}>Wyróżnione (P2 = 100)</option>
+              {% endif %}
+              <option value="rejected"{% if app.portfolio_grade == 'rejected' %} selected{% endif %}>Odrzucone</option>
+            </select>
+          </div>
+        {% endif %}
+
+        {% if app.degree == 'I' and app.bonus_claimed %}
+          <div class="field" style="margin-top:8px;">
+            <label for="id_bonus_cat">Premia D (katalog osiągnięć projektu)</label>
+            <select id="id_bonus_cat" name="bonus_category">
+              {% for b in bonus_catalog %}
+                <option value="{{ b.code }}"{% if app.bonus_category == b.code %} selected{% endif %}>
+                  {{ b.points }} pkt — {{ b.label }}
+                </option>
+              {% endfor %}
+            </select>
+          </div>
+        {% endif %}
+
+        <div class="field" style="margin-top:8px;">
+          <label for="id_feedback">Uzasadnienie / wiadomość dla kandydata (wymagane przy zwrocie lub odrzuceniu)</label>
+          <textarea id="id_feedback" name="feedback" placeholder="Opcjonalna uwaga przy zatwierdzeniu lub konkretny powód zwrotu/odrzucenia…">{{ app.feedback }}</textarea>
+        </div>
+
+        <div class="btn-row" style="margin-top:12px;">
+          <button type="submit" name="op" value="verify" class="btn btn-teal">Zatwierdź dokumenty i opłatę ✓</button>
+          <button type="submit" name="op" value="correct" class="btn btn-secondary">Do uzupełnienia</button>
+          <button type="submit" name="op" value="reject" class="btn btn-danger">Odrzuć</button>
+        </div>
+      </form>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

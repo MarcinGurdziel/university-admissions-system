@@ -1,0 +1,58 @@
+{% extends "web/base.html" %}
+{% block title %}Harmonogram{% endblock %}
+{% block content %}
+{% for g in groups %}
+  <section class="card" style="padding:26px 28px;">
+    <h2 style="margin:0 0 20px; font-size:22px; font-weight:700; color:{{ g.color }};">{{ g.label }}</h2>
+    {% for r in g.rounds %}
+      <div class="tl-round">
+        <div class="tl-head">
+          <strong class="tl-title">Tura {{ r.number }}</strong>
+          <span class="tl-phase">{{ r.phase }}</span>
+        </div>
+
+        <div class="tl-track-wrap" role="img" aria-label="Tura {{ r.number }}: zapisy {{ r.start_short }} – {{ r.cutoff_short }}, potwierdzenia do {{ r.end_short }}">
+          <div class="tl-track">
+            <div class="tl-seg-apply" style="width:{{ r.split_pct }}%; background:{{ g.bar_tint }};">
+              <span>Przyjmowanie zgłoszeń</span>
+            </div>
+            <div class="tl-seg-confirm" style="width:{{ r.confirm_pct }}%;">
+              <span>Potwierdzenia</span>
+            </div>
+          </div>
+
+          <span class="tl-dot" style="left:0%; border-color:{% if r.done_start %}{{ g.color }}{% else %}#B7C7DA{% endif %}; background:{% if r.done_start %}{{ g.color }}{% else %}#fff{% endif %};"></span>
+          <span class="tl-dot" style="left:{{ r.split_pct }}%; border-color:{% if r.done_cutoff %}{{ g.color }}{% else %}#B7C7DA{% endif %}; background:{% if r.done_cutoff %}{{ g.color }}{% else %}#fff{% endif %};"></span>
+          <span class="tl-dot" style="left:100%; border-color:{% if r.done_end %}{{ g.color }}{% else %}#B7C7DA{% endif %}; background:{% if r.done_end %}{{ g.color }}{% else %}#fff{% endif %};"></span>
+
+          {% if r.now_pct %}
+            <span class="tl-now" style="left:{{ r.now_pct }}%;" title="Bieżący czas naboru: {{ campaign_now_fmt }}"></span>
+          {% endif %}
+        </div>
+
+        <div class="tl-labels">
+          <div class="tl-lbl tl-lbl-left">
+            <div class="tl-lbl-name">Start zapisów</div>
+            <div class="tl-lbl-date">{{ r.start_short }}</div>
+          </div>
+          <div class="tl-lbl tl-lbl-mid" style="left:{{ r.split_pct }}%;">
+            <div class="tl-lbl-name">Koniec zapisów</div>
+            <div class="tl-lbl-date">{{ r.cutoff_short }}</div>
+          </div>
+          <div class="tl-lbl tl-lbl-right">
+            <div class="tl-lbl-name">Koniec tury</div>
+            <div class="tl-lbl-date">{{ r.end_short }}</div>
+          </div>
+        </div>
+
+        <div class="tl-note">
+          <span class="tl-diamond" aria-hidden="true">◆</span>
+          <span>Ogłoszenie wyników po weryfikacji, przed końcem tury</span>
+        </div>
+      </div>
+    {% endfor %}
+  </section>
+{% endfor %}
+
+<p class="field-hint">Minimalną liczbę miejsc znajdziesz przy danej ofercie. Po zamknięciu naboru system potwierdzi uruchomione kierunki i rozpatrzy wnioski o akademik.</p>
+{% endblock %}

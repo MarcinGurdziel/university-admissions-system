@@ -1,0 +1,58 @@
+{% extends "web/base.html" %}
+{% block title %}Moje zgłoszenia{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Moje zgłoszenia</h1>
+    <p class="page-desc">Każdy kierunek ma własne zgłoszenie, potwierdzenie wpłaty i wynik. Zapisany szkic możesz uzupełnić przed końcem tury.</p>
+  </div>
+  <a class="btn" href="/kierunki">+ Nowe zgłoszenie</a>
+</div>
+
+{% if not applications %}
+  <div class="card">
+    <h2 class="card-title">Tutaj zacznie się Twoja rekrutacja</h2>
+    <p class="card-subtitle">Wybierz kierunek z katalogu Politechniki Krakowskiej, a następnie utwórz pierwsze zgłoszenie.</p>
+    <a class="btn" href="/kierunki">Przeglądaj kierunki →</a>
+  </div>
+{% endif %}
+
+{% for a in applications %}
+  <div class="card" style="border-left:5px solid {{ a.color }};">
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap; margin-bottom:10px;">
+      <div>
+        <h2 class="card-title" style="margin:0 0 3px;">{{ a.name }}</h2>
+        <div class="field-hint">{{ a.degree }} stopień · {{ a.mode }} · tura {{ a.round }} · wydział {{ a.faculty }}</div>
+      </div>
+      <div class="btn-row">
+        <span class="chip chip-{{ a.tone }}">{{ a.status_label }}</span>
+        <a class="btn btn-secondary btn-sm" href="/zgloszenia/{{ a.id }}">Otwórz →</a>
+      </div>
+    </div>
+
+    {% if a.status_help %}
+      <p style="margin:0 0 8px; font-size:13.5px; color:var(--pk-muted);">{{ a.status_help }}</p>
+    {% endif %}
+    {% if a.feedback %}
+      <div class="alert alert-warn" style="margin:8px 0;">Wiadomość komisji: {{ a.feedback }}</div>
+    {% endif %}
+    {% if a.sworn_at %}
+      <div class="alert alert-success" style="margin:8px 0;">
+        <span>Gratulacje! Ślubowanie zapisane — możesz obejrzeć podgląd legitymacji.</span>
+        <a class="btn btn-teal btn-sm" href="/zgloszenia/{{ a.id }}/legitymacja">Podgląd legitymacji →</a>
+      </div>
+    {% elif a.can_oath %}
+      <div class="alert alert-success" style="margin:8px 0;">
+        <span>Nabór zakończony. Otwórz zgłoszenie i złóż ślubowanie.</span>
+        <a class="btn btn-teal btn-sm" href="/zgloszenia/{{ a.id }}">Złóż ślubowanie →</a>
+      </div>
+    {% endif %}
+    {% if a.offer.threatened %}
+      <div class="alert alert-warn" style="margin:8px 0;">
+        <span>Ryzyko nieuruchomienia: potwierdzono {{ a.offer.confirmed }} z minimum {{ a.offer.minimum }} miejsc. Możesz dodać alternatywne zgłoszenie w otwartej turze.</span>
+        <a class="btn btn-secondary btn-sm" href="/kierunki">Alternatywne kierunki</a>
+      </div>
+    {% endif %}
+  </div>
+{% endfor %}
+{% endblock %}

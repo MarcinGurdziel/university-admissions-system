@@ -1,0 +1,44 @@
+{% extends "web/base.html" %}
+{% block title %}Opublikowane listy · {{ offer.program.name }}{% endblock %}
+{% block content %}
+<div class="btn-row" style="margin-bottom:14px;">
+  <a href="/komisja/kierunki" class="btn btn-secondary btn-sm">← Wróć do kierunków</a>
+  <a href="/komisja/ranking/{{ offer.id }}" class="btn btn-secondary btn-sm">Otwórz ranking na żywo</a>
+</div>
+
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Opublikowane listy · {{ offer.program.name }}</h1>
+    <p class="page-desc">{{ offer.program.faculty.code }} · {{ offer.get_degree_display }} · {{ offer.get_mode_display }}. Każda wersja pozostaje niezmienna w historii.</p>
+  </div>
+</div>
+
+{% for pub in publications %}
+  <div class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+      <div>
+        <h2 class="card-title" style="margin:0;">Tura {{ pub.round }} · wersja {{ pub.version }}</h2>
+        <div class="field-hint">Opublikowano: {{ pub.published_fmt }} · Zakwalifikowani: {{ pub.qualified_count }}{% if pub.overflow %} (nadwyżka remisowa: +{{ pub.overflow }}){% endif %}</div>
+      </div>
+      {% if pub.reason %}<span class="chip chip-warn">Korekta: {{ pub.reason }}</span>{% endif %}
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Miejsce</th><th>Kandydat</th><th>Wynik</th><th>Decyzja</th></tr></thead>
+        <tbody>
+          {% for e in pub.entries %}
+            <tr>
+              <td><strong>{{ e.rank }}</strong></td>
+              <td>{{ e.candidate }}</td>
+              <td>{{ e.score|default:"kolejność" }}</td>
+              <td><span class="chip {% if e.decision == 'qualified' %}chip-teal{% else %}chip-warn{% endif %}">{% if e.decision == 'qualified' %}Zakwalifikowano{% else %}Rezerwa{% endif %}</span></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+{% empty %}
+  <div class="card"><p class="card-subtitle" style="margin:0;">Brak opublikowanych list dla tej oferty.</p></div>
+{% endfor %}
+{% endblock %}

@@ -1,0 +1,46 @@
+{% extends "web/base.html" %}
+{% block title %}Kierunki i listy{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Kierunki i listy</h1>
+    <p class="page-desc">Stan ofert, limity, potwierdzone miejsca, konfiguracja przed pierwszą turą oraz publikacja list rankingowych.</p>
+  </div>
+  <div class="btn-row" style="flex-shrink:0;">
+    {% if can_create_offer %}
+      <a class="btn btn-sm" href="/komisja/kierunki/nowa">+ Dodaj ofertę</a>
+    {% endif %}
+    {% if ready_count %}
+      <a class="btn btn-teal btn-sm" href="/komisja/zbiorczo?operation=publish">Opublikuj gotowe ({{ ready_count }})…</a>
+    {% endif %}
+    <a class="btn btn-secondary btn-sm" href="/komisja/eksport-csv">Eksport CSV ↓</a>
+  </div>
+</div>
+
+<form class="filter-bar"
+      hx-get="/komisja/kierunki"
+      hx-target="#offers-table-container"
+      hx-trigger="input changed delay:200ms from:input, change from:select"
+      hx-push-url="true"
+      hx-indicator="#offers-loading">
+  <input type="text" name="q" value="{{ filters.q }}" placeholder="Szukaj kierunku…" class="inline-input" aria-label="Szukaj kierunku">
+  <select name="faculty" class="inline-input" aria-label="Wydział">
+    <option value="">Wszystkie wydziały</option>
+    {% for fac in faculties %}<option value="{{ fac.code }}"{% if filters.faculty == fac.code %} selected{% endif %}>{{ fac.code }}</option>{% endfor %}
+  </select>
+  <select name="degree" class="inline-input" aria-label="Stopień">
+    <option value="">Wszystkie stopnie</option>
+    {% for code, lbl in degrees %}<option value="{{ code }}"{% if filters.degree == code %} selected{% endif %}>{{ lbl }}</option>{% endfor %}
+  </select>
+  <select name="mode" class="inline-input" aria-label="Tryb">
+    <option value="">Wszystkie tryby</option>
+    {% for code, lbl in modes %}<option value="{{ code }}"{% if filters.mode == code %} selected{% endif %}>{{ lbl }}</option>{% endfor %}
+  </select>
+  <a href="/komisja/kierunki" class="btn btn-secondary btn-sm filter-clear-btn">Wyczyść</a>
+  <span id="offers-loading" class="htmx-indicator">Filtrowanie…</span>
+</form>
+
+<div id="offers-table-container">
+  {% include "web/commission/partials/offers_table.html" %}
+</div>
+{% endblock %}

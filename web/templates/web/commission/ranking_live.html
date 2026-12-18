@@ -1,0 +1,22 @@
+{% extends "web/base.html" %}
+{% block title %}Ranking · {{ offer.program.name }}{% endblock %}
+{% block content %}
+<div class="btn-row" style="margin-bottom:14px; justify-content:space-between;">
+  <a href="/komisja/ranking" class="btn btn-secondary btn-sm">← Wróć do listy ofert</a>
+  <a href="/komisja/kierunki/{{ offer.id }}/publikacje" class="btn btn-secondary btn-sm">Opublikowane wersje list</a>
+</div>
+
+<div class="page-header">
+  <div>
+    <h1 class="page-title">{{ offer.program.name }} — ranking na żywo</h1>
+    <p class="page-desc">{{ offer.program.faculty.code }} · {{ offer.get_degree_display }} · {{ offer.get_mode_display }} · automatyczne odświeżanie co 5 sekund.</p>
+  </div>
+</div>
+
+<div id="live-ranking-body"
+     hx-get="/komisja/ranking/{{ offer.id }}?partial=1"
+     hx-trigger="every 5s"
+     hx-swap="innerHTML">
+  {% include "web/commission/partials/ranking_live_table.html" %}
+</div>
+{% endblock %}

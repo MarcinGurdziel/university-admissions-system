@@ -1,0 +1,75 @@
+{% extends "web/base.html" %}
+{% block title %}Akademiki — statystyki{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Akademiki — podsumowanie</h1>
+    <p class="page-desc">Osiedle Studenckie PK w Czyżynach · pula miejsc: {{ housing.capacity }} · termin składania wniosków: {{ ends_at_fmt }}.</p>
+  </div>
+  <span class="chip {% if housing.published %}chip-teal{% else %}chip-info{% endif %}">
+    {% if housing.published %}Przydział opublikowany{% else %}Zbieranie wniosków{% endif %}
+  </span>
+</div>
+
+<div class="grid-metrics">
+  <div class="card card-tight" style="margin:0;"><div class="metric-val" style="color:var(--pk-royal);">{{ counts.total }}</div><div class="metric-lbl">Wszystkie wnioski</div></div>
+  <div class="card card-tight" style="margin:0;"><div class="metric-val" style="color:var(--pk-info);">{{ counts.pending }}</div><div class="metric-lbl">Oczekujące</div></div>
+  <div class="card card-tight" style="margin:0;"><div class="metric-val" style="color:var(--pk-teal);">{{ counts.awarded }}</div><div class="metric-lbl">Przyznane miejsca</div></div>
+  <div class="card card-tight" style="margin:0;"><div class="metric-val" style="color:var(--pk-warn);">{{ counts.reserve }}</div><div class="metric-lbl">Lista rezerwowa</div></div>
+  <div class="card card-tight" style="margin:0;"><div class="metric-val" style="color:var(--pk-navy);">{{ min_distance_fmt }}</div><div class="metric-lbl">Najmniejsza odległość z przydziałem</div></div>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <h2 class="card-title">Obsada domów studenckich</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Dom</th><th>Nazwa</th><th class="num">Miejsca</th><th class="num">Przyznane</th></tr></thead>
+        <tbody>
+          {% for d in dorms %}
+            <tr>
+              <td><strong>{{ d.code }}</strong></td>
+              <td>{{ d.name }}<div class="field-hint">{{ d.address }}</div></td>
+              <td class="num">{{ d.seats }}</td>
+              <td class="num"><strong>{{ d.allocated }}</strong></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">Zasięg przydziału od kampusu PK Warszawska</h2>
+    <p class="card-subtitle">
+      {% if housing.published and min_distance_num is not None %}
+        Okrąg wyznacza najmniejszą odległość ({{ min_distance_fmt }}) wśród osób z przydzielonym miejscem.
+      {% else %}
+        Okrąg promienia pojawi się po zakończeniu naboru i przydziale miejsc.
+      {% endif %}
+    </p>
+    <canvas id="overview-map-canvas" class="map-canvas" aria-label="Mapa Krakowa i promień przydziału"></canvas>
+    <div class="field-hint" style="margin-top:8px;">
+      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a> · ODbL ·
+      <a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener noreferrer">Natural Earth</a>
+    </div>
+  </div>
+</div>
+
+{{ housing.campus|json_script:"campus-coords-json" }}
+{{ min_distance_num|json_script:"min-distance-json" }}
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/web/js/maps.js"></script>
+<script>
+window.addEventListener('DOMContentLoaded', () => {
+  const campus = JSON.parse(document.getElementById('campus-coords-json').textContent);
+  const radius = JSON.parse(document.getElementById('min-distance-json').textContent);
+  const canvas = document.getElementById('overview-map-canvas');
+  if (canvas && window.initOverviewMap) {
+    window.initOverviewMap(canvas, campus, radius);
+  }
+});
+</script>
+{% endblock %}

@@ -1,0 +1,79 @@
+{% load pk_icons %}<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Rekrutacja PK{% endblock %} · Politechnika Krakowska</title>
+  <link rel="icon" href="/assets/pk.ico">
+  <link rel="stylesheet" href="/static/web/css/app.css">
+  <script defer src="/static/web/vendor/alpine.min.js"></script>
+</head>
+<body x-data="{ aboutOpen: false }" @keydown.escape.window="aboutOpen = false">
+  <div class="auth-page">
+    <section class="auth-hero">
+      <div>
+        <div class="auth-hero-brand">
+          <div class="auth-logo-box"><img src="/assets/pk.png" alt="Politechnika Krakowska"></div>
+          <div>
+            <div style="font-size:12px; font-weight:700; letter-spacing:0.12em; color:#BBD0E9; margin-top:4px;">POLITECHNIKA KRAKOWSKA</div>
+            <div style="margin-top:8px; max-width:250px;">{% faculty_ribbon 8 False %}</div>
+          </div>
+        </div>
+        <div class="auth-hero-extra">
+          <h1>Twoja przyszłość.<br>Twój kierunek.</h1>
+          <p>Wybierz studia, złóż dokumenty i śledź każdy etap swojej rekrutacji w przeglądarce — na komputerze i telefonie.</p>
+          <div class="journey" aria-label="Etapy rekrutacji">
+            <div class="journey-item">
+              <div class="journey-circle current">1</div>
+              <div class="journey-label">Wybierz kierunek</div>
+            </div>
+            <div class="journey-item">
+              <div class="journey-circle">2</div>
+              <div class="journey-label">Złóż zgłoszenie</div>
+            </div>
+            <div class="journey-item">
+              <div class="journey-circle">3</div>
+              <div class="journey-label">Potwierdź miejsce</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="auth-hero-footer" style="font-size:11.5px; color:#A8C3E0; margin-top:24px; line-height:1.55;">
+        © Piotr Grodny i Marcin Gurdziel · Rok akademicki 2026/2027 · wersja {{ app_version }}<br>
+        Projekt akademicki z przykładowymi danymi i terminami.
+      </div>
+    </section>
+
+    <section class="auth-form-panel">
+      {% if flash %}
+        <div class="alert alert-{{ flash.level }}" role="status">{{ flash.text }}</div>
+      {% endif %}
+      {% block form_content %}{% endblock %}
+    </section>
+  </div>
+
+  <div class="modal-backdrop" x-show="aboutOpen" x-cloak @click.self="aboutOpen = false" role="dialog" aria-modal="true" aria-label="O aplikacji Rekrutacja PK">
+    <div class="modal-card">
+      <div style="display:flex; align-items:center; gap:14px; margin-bottom:14px;">
+        <div style="width:52px; height:52px; border-radius:10px; border:1px solid var(--pk-border); display:flex; align-items:center; justify-content:center; padding:6px;">
+          <img src="/assets/pk.png" alt="Sygnet PK" style="width:36px; height:36px; object-fit:contain;">
+        </div>
+        <div>
+          <h2 style="margin:0; font-size:20px; color:var(--pk-navy);">Rekrutacja PK</h2>
+          <div class="field-hint">Wersja {{ app_version }} · Rok akademicki 2026/2027</div>
+        </div>
+      </div>
+      {% faculty_ribbon 6 False %}
+      <p style="margin:14px 0 8px; font-size:13.5px; color:var(--pk-text);">
+        System rekrutacji na studia Politechniki Krakowskiej. Kandydaci, goście i komisja korzystają z portalu w przeglądarce; administratorzy z aplikacji desktopowej.
+      </p>
+      <p style="margin:0 0 16px; font-size:12.5px; color:var(--pk-muted);">
+        © Piotr Grodny i Marcin Gurdziel · Projekt akademicki z przykładowymi danymi i terminami.
+      </p>
+      <div style="display:flex; justify-content:flex-end;">
+        <button type="button" class="btn btn-sm" @click="aboutOpen = false">Zamknij</button>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,110 @@
+@startuml
+title Diagram klas z metodami — Mikroserwisy, API Gateway, Apache Kafka i Reguły Rekrutacji
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+
+package "pk-api-gateway" {
+  class GatewayApp {
+    - core_url: str
+    - client_url: str
+    - events_url: str
+    - tenant_id: str
+    - limiter: SlidingWindowLimiter
+    - metrics: GatewayMetrics
+    + __call__(environ, start_response): list[bytes]
+    + _resolve_target(path: str): tuple[str, str]
+    + _probe(url: str): dict
+  }
+  class SlidingWindowLimiter {
+    - limit: int
+    - _hits: dict
+    + allow(key: str): bool
+  }
+  class GatewayMetrics {
+    + requests_total: int
+    + rate_limited_total: int
+    + errors_total: int
+    + record(route_name: str, status_code: int, elapsed_ms: float): void
+    + snapshot(): dict
+  }
+  GatewayApp *-- SlidingWindowLimiter
+  GatewayApp *-- GatewayMetrics
+}
+
+package "pk-web-client" {
+  class WebClientApp {
+    - gateway_url: str
+    - tenant_id: str
+    - session: requests.Session
+    + __call__(environ, start_response): list[bytes]
+    + _api(method: str, path: str, token: str, payload: dict): tuple[int, dict]
+    + _current_user(token: str): tuple[dict, dict]
+    + _html(start_response, title: str, body_html: str): list[bytes]
+  }
+}
+
+package "pk-admissions-core" {
+  class KafkaEventPublisher <<module admissions.kafka_events>> {
+    + SCHEMA_VERSION: str = "1.0"
+    + topic_for_action(action: str): str
+    + build_envelope(action, entity, actor_id, details): dict
+    + schedule_domain_event(action, entity, actor_id, details): dict | None
+    + publish_envelope(envelope: dict): bool
+  }
+  abstract class AdmissionStrategy {
+    + {abstract} calculate(data: dict): Result
+  }
+  class BachelorStrategy {
+    + calculate(data: dict): Result
+  }
+  class MasterStrategy {
+    + calculate(data: dict): Result
+  }
+  class PostgraduateStrategy {
+    + calculate(data: dict): Result
+  }
+  class Result <<dataclass>> {
+    + score: Decimal | None
+    + explanation: dict
+  }
+  AdmissionStrategy <|-- BachelorStrategy
+  AdmissionStrategy <|-- MasterStrategy
+  AdmissionStrategy <|-- PostgraduateStrategy
+  AdmissionStrategy ..> Result : returns
+}
+
+package "pk-notification-audit" {
+  class NotificationAuditApp {
+    - store: EventStore
+    - consumer: KafkaAuditConsumer
+    - tenant_id: str
+    + __call__(environ, start_response): list[bytes]
+  }
+  class KafkaAuditConsumer {
+    - bootstrap: str
+    - group_id: str
+    - topics: list[str]
+    + connected: bool
+    + start(): void
+    + stop(): void
+    + process_raw_message(topic: str, raw_bytes: bytes): dict
+  }
+  class EventStore {
+    - db_url: str
+    - is_postgres: bool
+    + validate_envelope(envelope: dict): void
+    + ingest(envelope: dict, channel: str): dict
+    + record_dlq(topic: str, raw_message: str, error: str): void
+    + recent_events(limit: int, topic: str): list[dict]
+    + dlq_entries(limit: int): list[dict]
+    + metrics(): dict
+  }
+  NotificationAuditApp *-- EventStore
+  NotificationAuditApp *-- KafkaAuditConsumer
+  KafkaAuditConsumer --> EventStore : persists idempotently
+}
+
+WebClientApp ..> GatewayApp : HTTP/JSON (zero DB)
+GatewayApp ..> KafkaEventPublisher : proxies /api/*
+KafkaEventPublisher ..> KafkaAuditConsumer : Apache Kafka JSON envelope
+@enduml

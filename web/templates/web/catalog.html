@@ -1,0 +1,43 @@
+{% extends "web/base.html" %}
+{% block title %}Kierunki studiów{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Kierunki studiów</h1>
+    <p class="page-desc">Jedna karta dla kierunku i stopnia z przełącznikiem trybu stacjonarnego / niestacjonarnego. Wybierz ofertę, aby zobaczyć zasady punktacji, terminy i utworzyć zgłoszenie.</p>
+  </div>
+</div>
+
+<form class="filter-bar"
+      hx-get="/kierunki"
+      hx-target="#catalog-results"
+      hx-trigger="input changed delay:200ms from:input, change from:select"
+      hx-push-url="true"
+      hx-indicator="#catalog-loading">
+  <input type="text" name="q" value="{{ filters.q }}" placeholder="Szukaj kierunku…" class="inline-input" aria-label="Szukaj kierunku">
+  <select name="degree" class="inline-input" aria-label="Stopień studiów">
+    <option value="">Wszystkie stopnie</option>
+    {% for code, lbl in degrees %}
+      <option value="{{ code }}"{% if filters.degree == code %} selected{% endif %}>{{ lbl }}</option>
+    {% endfor %}
+  </select>
+  <select name="mode" class="inline-input" aria-label="Tryb studiów">
+    <option value="">Wszystkie tryby</option>
+    {% for code, lbl in modes %}
+      <option value="{{ code }}"{% if filters.mode == code %} selected{% endif %}>{{ lbl }}</option>
+    {% endfor %}
+  </select>
+  <select name="faculty" class="inline-input" aria-label="Wydział">
+    <option value="">Wszystkie wydziały</option>
+    {% for fac in faculties %}
+      <option value="{{ fac.code }}"{% if filters.faculty == fac.code %} selected{% endif %}>{{ fac.code }} — {{ fac.name }}</option>
+    {% endfor %}
+  </select>
+  <a href="/kierunki" class="btn btn-secondary btn-sm filter-clear-btn">Wyczyść</a>
+  <span id="catalog-loading" class="htmx-indicator">Filtrowanie…</span>
+</form>
+
+<div id="catalog-results">
+  {% include "web/partials/catalog_grid.html" %}
+</div>
+{% endblock %}

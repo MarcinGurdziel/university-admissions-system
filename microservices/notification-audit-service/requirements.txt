@@ -1,0 +1,4 @@
+gunicorn==23.0.0
+kafka-python-ng==2.2.3
+psycopg[binary]==3.3.9
+waitress==3.0.2

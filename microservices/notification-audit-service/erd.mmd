@@ -1,0 +1,31 @@
+erDiagram
+    processed_events {
+        varchar event_id PK
+        varchar schema_version
+        varchar topic
+        varchar event_type
+        varchar tenant_id
+        varchar entity
+        int actor_id
+        varchar actor_role
+        varchar occurred_at
+        varchar processed_at
+        float latency_ms
+        text payload_json
+    }
+    delivery_log {
+        int id PK
+        varchar event_id FK
+        varchar channel
+        varchar status
+        text detail
+        varchar created_at
+    }
+    dead_letter_events {
+        int id PK
+        varchar topic
+        text raw_message
+        text error
+        varchar failed_at
+    }
+    processed_events ||--o{ delivery_log : "event_id"

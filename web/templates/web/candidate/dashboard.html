@@ -1,0 +1,168 @@
+{% extends "web/base.html" %}
+{% load pk_icons %}
+{% block title %}Pulpit kandydata{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Dzień dobry, {{ web_user.first_name }}</h1>
+    <p class="page-desc">Twój nabór na Politechnikę Krakowską — najważniejsze terminy, status zgłoszeń i materiały studenckie.</p>
+  </div>
+</div>
+
+<div class="grid-2">
+  <div class="card" style="display:flex; flex-direction:column;">
+    <h2 class="card-title">Twój następny krok</h2>
+    {% if need_profile %}
+      <p style="font-size:15px; font-weight:700; color:var(--pk-navy); margin:4px 0 8px;">Uzupełnij dane i zdjęcie, aby złożyć zgłoszenie.</p>
+      <p class="card-subtitle" style="flex:1;">W „Moim profilu” zapisz PESEL, telefon, adres, wyniki matury/dyplomu oraz zdjęcie profilowe.</p>
+      <div><a class="btn" href="/profil">Uzupełnij profil →</a></div>
+    {% elif pending %}
+      <p style="font-size:16px; font-weight:700; color:var(--pk-navy); margin:4px 0 6px;">{{ pending.name }}</p>
+      <span class="chip chip-{{ pending.tone }}" style="align-self:flex-start; margin-bottom:8px;">{{ pending.status_label }}</span>
+      <p class="card-subtitle" style="flex:1;">
+        {% if pending.sworn_at %}Gratulacje! Zaczynasz nowy rozdział.
+        {% elif pending.can_oath %}Możesz teraz złożyć ślubowanie i obejrzeć legitymację.
+        {% else %}{{ pending.status_help }}{% endif %}
+      </p>
+      <div><a class="btn" href="/zgloszenia/{{ pending.id }}">Otwórz zgłoszenie →</a></div>
+    {% else %}
+      <p style="font-size:15px; font-weight:700; color:var(--pk-navy); margin:4px 0 8px;">Wybierz kierunek studiów</p>
+      <p class="card-subtitle" style="flex:1;">Przejrzyj ofertę ośmiu wydziałów, sprawdź zasady rekrutacji i utwórz pierwsze zgłoszenie.</p>
+      <div><a class="btn" href="/kierunki">Poznaj kierunki →</a></div>
+    {% endif %}
+  </div>
+
+  <div class="card" style="display:flex; flex-direction:column;">
+    <h2 class="card-title">Terminy i sprawy studenckie</h2>
+    {% if housing.published %}
+      <p class="card-subtitle" style="flex:1;">Wyniki naboru i przydziału akademików są już dostępne.</p>
+    {% elif next_deadline %}
+      <div class="field-hint">Najbliższe zamknięcie zapisów</div>
+      <div style="font-size:18px; font-weight:700; color:var(--pk-navy); margin:4px 0 14px; flex:1;">{{ next_deadline }}</div>
+    {% else %}
+      <p class="card-subtitle" style="flex:1;">Sprawdź pełny harmonogram tur i publikacji wyników.</p>
+    {% endif %}
+    <div class="dashboard-shortcuts">
+      <a class="btn btn-secondary btn-sm" href="/harmonogram">Harmonogram</a>
+      <a class="btn btn-secondary btn-sm" href="/akademiki">
+        Akademiki{% if housing.request %} · {{ housing.request.label }}{% endif %}
+      </a>
+      <a class="btn btn-secondary btn-sm" href="/zgloszenia">Zgłoszenia ({{ apps_count }})</a>
+    </div>
+  </div>
+</div>
+
+{% if starting %}
+  <div class="card" style="border-color:#9AD1BF; background:#EFFAF5;">
+    <span class="chip chip-teal" style="margin-bottom:8px;">
+      {% if starting.state == 'launched' %}Kierunek uruchomiony{% else %}Minimum uruchomienia osiągnięte{% endif %}
+    </span>
+    <h2 class="card-title">Przygotuj się do pierwszych zajęć · {{ starting.name }}</h2>
+    <p class="card-subtitle">Po rekrutacji sprawdź powiadomienia i pocztę, a następnie aktywuj konto do Teams, Outlooka i Delty według instrukcji PK.</p>
+    <div class="btn-row" style="margin-bottom:4px;">
+      <a class="btn btn-secondary btn-sm" href="{{ starting_plan_url|default:links.schedules }}" target="_blank" rel="noopener noreferrer">
+        {% nav_icon 'external' 14 %} {% if starting_plan_url %}Plan zajęć wydziału{% else %}Gdzie znaleźć plan zajęć{% endif %}
+      </a>
+      <a class="btn btn-secondary btn-sm" href="{{ links.accounts }}" target="_blank" rel="noopener noreferrer">{% nav_icon 'external' 14 %} Aktywacja konta PK</a>
+      <a class="btn btn-secondary btn-sm" href="{{ links.delta }}" target="_blank" rel="noopener noreferrer">{% nav_icon 'external' 14 %} Delta</a>
+      <a class="btn btn-secondary btn-sm" href="{{ links.adapciak }}" target="_blank" rel="noopener noreferrer">{% nav_icon 'external' 14 %} Poznaj Adapciaka</a>
+    </div>
+  </div>
+{% endif %}
+
+{{ slides|json_script:"dashboard-slides-json" }}
+
+<div class="grid-2">
+  <div class="card" x-data="dashboardCarousel()" x-init="start()">
+    <div class="card-head-row">
+      <h2 class="card-title">Studiuj na Polibudzie</h2>
+      <a class="btn btn-secondary btn-sm" href="/krakow">Poznaj Kraków →</a>
+    </div>
+    <div class="carousel-stage">
+      <template x-for="(slide, i) in slides" :key="(slide.image || slide.path) + '-' + i">
+        <div class="carousel-slide" :style="i === idx ? 'opacity:1; z-index:2;' : 'opacity:0; z-index:1; pointer-events:none;'">
+          <img :src="slide.url || ('/assets/' + slide.path)" :alt="slide.title">
+        </div>
+      </template>
+    </div>
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+      <div style="min-width:0; flex:1;">
+        <div style="font-weight:700; font-size:13.5px; color:var(--pk-navy);" x-text="current.title"></div>
+        <div class="field-hint" x-text="current.credit"></div>
+      </div>
+      <div class="btn-row">
+        <button type="button" class="btn btn-secondary btn-sm" @click="step(-1)" aria-label="Poprzednie zdjęcie">‹</button>
+        <button type="button" class="btn btn-secondary btn-sm" @click="step(1)" aria-label="Następne zdjęcie">›</button>
+        <button type="button" class="btn btn-secondary btn-sm" @click="toggle()" x-text="paused ? 'Wznów' : 'Wstrzymaj'"></button>
+      </div>
+    </div>
+  </div>
+
+  <div style="display:flex; flex-direction:column; gap:16px;">
+    <div class="card" style="margin-bottom:0;">
+      <h2 class="card-title">Życie na Polibudzie</h2>
+      <p class="card-subtitle">Podcast PK o studiach, ludziach i projektach.</p>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px;">
+        <a class="btn btn-sm brand-btn" style="background:{{ brand_colors.spotify }};" href="{{ links.spotify }}" target="_blank" rel="noopener noreferrer">
+          <img src="/assets/brands/spotify.png" alt=""> <span>Spotify</span> {% nav_icon 'external' 13 %}
+        </a>
+        <a class="btn btn-sm brand-btn" style="background:{{ brand_colors.youtube }};" href="{{ links.youtube }}" target="_blank" rel="noopener noreferrer">
+          <img src="/assets/brands/youtube.png" alt=""> <span>YouTube</span> {% nav_icon 'external' 13 %}
+        </a>
+      </div>
+      <div class="social-secondary-row">
+        <a class="btn brand-btn brand-icon-only" style="background:{{ brand_colors.facebook }};" href="{{ links.facebook }}" target="_blank" rel="noopener noreferrer" title="Facebook PK" aria-label="Facebook PK">
+          <img src="/assets/brands/facebook.png" alt="">
+        </a>
+        <a class="btn brand-btn brand-icon-only" style="background:{{ brand_colors.instagram }};" href="{{ links.instagram }}" target="_blank" rel="noopener noreferrer" title="Instagram PK" aria-label="Instagram PK">
+          <img src="/assets/brands/instagram.png" alt="">
+        </a>
+        <a class="btn btn-secondary btn-sm" href="{{ links.pk_media }}" target="_blank" rel="noopener noreferrer">{% nav_icon 'external' 14 %} PK w mediach</a>
+        <a class="btn btn-secondary btn-sm" href="{{ links.radio }}" target="_blank" rel="noopener noreferrer">{% nav_icon 'external' 14 %} Radio Nowinki</a>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:0;">
+      <h2 class="card-title">Przydatne na kampusie</h2>
+      <div class="btn-row">
+        <a class="btn btn-secondary btn-sm" href="{{ links.campus_map }}" target="_blank" rel="noopener noreferrer">{% nav_icon 'external' 14 %} Mapa kampusów</a>
+        <a class="btn btn-secondary btn-sm" href="{{ links.library }}" target="_blank" rel="noopener noreferrer">{% nav_icon 'external' 14 %} Biblioteka PK</a>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function dashboardCarousel() {
+  return {
+    slides: [],
+    idx: 0,
+    paused: false,
+    timer: null,
+    get current() {
+      return this.slides[this.idx] || { path: 'kampus-pk.jpg', title: '', credit: '' };
+    },
+    start() {
+      this.slides = JSON.parse(document.getElementById('dashboard-slides-json').textContent);
+      this.resetTimer();
+    },
+    resetTimer() {
+      if (this.timer) clearInterval(this.timer);
+      if (!this.paused && this.slides.length > 1) {
+        this.timer = setInterval(() => { this.idx = (this.idx + 1) % this.slides.length; }, 7500);
+      }
+    },
+    step(d) {
+      this.idx = (this.idx + d + this.slides.length) % this.slides.length;
+      this.resetTimer();
+    },
+    toggle() {
+      this.paused = !this.paused;
+      this.resetTimer();
+    }
+  };
+}
+</script>
+{% endblock %}

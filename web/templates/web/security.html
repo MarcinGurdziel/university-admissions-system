@@ -1,0 +1,73 @@
+{% extends "web/base.html" %}
+{% block title %}Ustawienia bezpieczeństwa{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Ustawienia bezpieczeństwa</h1>
+    <p class="page-desc">Weryfikacja dwuetapowa TOTP (Google Authenticator, Aegis, Microsoft Authenticator). Kody działają offline na podstawie zegara urządzenia.</p>
+  </div>
+</div>
+
+{% if error %}
+  <div class="alert alert-error" role="alert">{{ error }}</div>
+{% endif %}
+
+{% if new_recovery %}
+  <div class="card" style="border-color:#9AD1BF; background:#EFFAF5;">
+    <h2 class="card-title" style="color:var(--pk-teal);">Weryfikacja dwuetapowa została włączona</h2>
+    <p class="card-subtitle">Zapisz nowy jednorazowy kod odzyskiwania na wypadek utraty telefonu:</p>
+    <code style="display:block; font-size:17px; font-weight:700; margin-bottom:10px;">{{ new_recovery }}</code>
+  </div>
+{% endif %}
+
+<div class="card" style="max-width:680px;">
+  {% if totp_enabled %}
+    <span class="chip chip-success" style="margin-bottom:10px;">Weryfikacja dwuetapowa (TOTP) · Włączona</span>
+    <h2 class="card-title">Wyłącz uwierzytelnianie dwuetapowe</h2>
+    <p class="card-subtitle">Potwierdź tożsamość hasłem oraz aktualnym kodem 6-cyfrowym. Pozostałe sesje tego konta zostaną automatycznie zakończone.</p>
+    <form method="post" action="/bezpieczenstwo">
+      {% csrf_token %}
+      <input type="hidden" name="op" value="disable">
+      <div class="field">
+        <label for="id_pass">Aktualne hasło</label>
+        <input id="id_pass" name="password" type="password" required>
+      </div>
+      <div class="field">
+        <label for="id_code">Aktualny kod 6-cyfrowy</label>
+        <input id="id_code" name="code" type="text" maxlength="6" inputmode="numeric" required>
+      </div>
+      <button type="submit" class="btn btn-danger">Wyłącz weryfikację dwuetapową</button>
+    </form>
+  {% elif pending_secret %}
+    <h2 class="card-title">Dokończ konfigurację aplikacji Authenticator</h2>
+    <p class="card-subtitle">Zeskanuj kod QR w aplikacji uwierzytelniającej albo wpisz klucz ręcznie, a następnie wpisz wygenerowany kod 6-cyfrowy.</p>
+    {% if pending_qr %}
+      <div style="margin:12px 0; display:inline-block; padding:10px; border:1px solid var(--pk-border); border-radius:12px; background:#fff;">
+        {{ pending_qr|safe }}
+      </div>
+    {% endif %}
+    <div class="field">
+      <label>Klucz ręczny (Base32)</label>
+      <input type="text" readonly value="{{ pending_secret }}">
+    </div>
+    <form method="post" action="/bezpieczenstwo">
+      {% csrf_token %}
+      <input type="hidden" name="op" value="enable">
+      <div class="field">
+        <label for="id_enable_code">Kod 6-cyfrowy z aplikacji</label>
+        <input id="id_enable_code" name="code" type="text" maxlength="6" inputmode="numeric" required>
+      </div>
+      <button type="submit" class="btn">Potwierdź i włącz 2FA</button>
+    </form>
+  {% else %}
+    <span class="chip chip-muted" style="margin-bottom:10px;">Weryfikacja dwuetapowa · Wyłączona</span>
+    <h2 class="card-title">Zabezpiecz konto kodem TOTP</h2>
+    <p class="card-subtitle">Szczególnie zalecane dla członków komisji rekrutacyjnej pracujących przez publiczny tunel HTTPS.</p>
+    <form method="post" action="/bezpieczenstwo">
+      {% csrf_token %}
+      <input type="hidden" name="op" value="setup">
+      <button type="submit" class="btn">Rozpocznij konfigurację 2FA</button>
+    </form>
+  {% endif %}
+</div>
+{% endblock %}

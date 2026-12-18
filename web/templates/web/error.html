@@ -1,0 +1,9 @@
+{% extends "web/base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<div class="card" style="max-width:640px;">
+  <h1 class="card-title">{{ title }}</h1>
+  <p class="card-subtitle">{{ message }}</p>
+  <a class="btn" href="/">Wróć na stronę główną</a>
+</div>
+{% endblock %}

@@ -1,0 +1,31 @@
+{% extends "web/auth_base.html" %}
+{% block title %}Odzyskiwanie dostępu{% endblock %}
+{% block form_content %}
+<span class="chip">ODZYSKIWANIE KONTA</span>
+<h2 style="margin:10px 0 4px; font-size:26px; color:var(--pk-navy);">Odzyskaj dostęp</h2>
+<p class="card-subtitle">Podaj jednorazowy kod odzyskiwania zapisany podczas rejestracji (lub otrzymany od administratora). Stare sesje i TOTP zostaną zresetowane.</p>
+
+{% if error %}
+  <div class="alert alert-error" role="alert">{{ error }}</div>
+{% endif %}
+
+<form method="post" action="/odzyskiwanie">
+  {% csrf_token %}
+  <div class="field">
+    <label for="id_email">Adres e-mail</label>
+    <input id="id_email" name="email" type="email" required value="{{ email }}">
+  </div>
+  <div class="field">
+    <label for="id_code">Jednorazowy kod odzyskiwania</label>
+    <input id="id_code" name="recovery_code" type="text" required>
+  </div>
+  <div class="field">
+    <label for="id_password">Nowe hasło (min. 10 znaków)</label>
+    <input id="id_password" name="password" type="password" required minlength="10">
+  </div>
+  <div class="btn-row">
+    <button type="submit" class="btn">Zmień hasło</button>
+    <a class="btn btn-secondary" href="/logowanie">Wróć do logowania</a>
+  </div>
+</form>
+{% endblock %}

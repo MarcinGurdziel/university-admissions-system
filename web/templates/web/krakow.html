@@ -1,0 +1,44 @@
+{% extends "web/base.html" %}
+{% block title %}Poznaj Kraków{% endblock %}
+{% block content %}
+<section class="hero">
+  <div class="hero-bg" style="background-image:url('{{ hero.image_url }}'); background-position:35% 65%;"></div>
+  <div class="hero-overlay"></div>
+  <div class="hero-content">
+    <h1>{{ hero.title }}</h1>
+    <p>{{ hero.subtitle }}</p>
+    <div class="btn-row">
+      <a class="btn btn-secondary" href="{{ tourism_url }}" target="_blank" rel="noopener noreferrer">Przewodnik miejski ↗</a>
+      <a class="btn btn-secondary" href="{{ city_map_url }}" target="_blank" rel="noopener noreferrer">Mapa miasta ↗</a>
+    </div>
+  </div>
+</section>
+{% if hero.credit_text %}
+  <div class="credit-line">
+    {% if hero.credit_url %}<a href="{{ hero.credit_url }}" target="_blank" rel="noopener noreferrer">{{ hero.credit_text }}</a>{% else %}{{ hero.credit_text }}{% endif %}
+  </div>
+{% endif %}
+
+{% for section in sections %}
+  <h2 style="margin:22px 0 12px; font-size:21px; color:var(--pk-navy);">{{ section.title }}</h2>
+  <div class="grid-3">
+    {% for p in section.places %}
+      <article class="prog-card">
+        <div class="place-thumb">
+          <img src="{{ p.image_url }}" alt="{{ p.title }}" loading="lazy">
+        </div>
+        <div class="prog-body">
+          {% if p.credit %}
+            <div style="font-size:10.5px; color:var(--pk-muted);">
+              {% if p.credit.source %}<a href="{{ p.credit.source }}" target="_blank" rel="noopener noreferrer" style="color:var(--pk-muted);">{{ p.credit.author }}</a>{% else %}{{ p.credit.author }}{% endif %}{% if p.credit.author and p.credit.license %} · {% endif %}{% if p.credit.license_url %}<a href="{{ p.credit.license_url }}" target="_blank" rel="noopener noreferrer" style="color:var(--pk-muted);">{{ p.credit.license }}</a>{% else %}{{ p.credit.license }}{% endif %}
+            </div>
+          {% endif %}
+          <h3 class="prog-name">{{ p.title }}</h3>
+          <p class="prog-desc">{{ p.description }}</p>
+          <div><a class="btn btn-secondary btn-sm" href="{{ p.url }}" target="_blank" rel="noopener noreferrer">{{ p.action }} ↗</a></div>
+        </div>
+      </article>
+    {% endfor %}
+  </div>
+{% endfor %}
+{% endblock %}

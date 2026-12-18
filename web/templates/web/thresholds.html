@@ -1,0 +1,32 @@
+{% extends "web/base.html" %}
+{% block title %}Progi rekrutacyjne{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Progi rekrutacyjne</h1>
+    <p class="page-desc">Wyniki po zamknięciu list. „-” oznacza brak publikacji. Studia II stopnia mają próg średniej, a podyplomowe kolejność kompletnych zgłoszeń.</p>
+  </div>
+</div>
+
+<form class="filter-bar"
+      hx-get="/progi"
+      hx-target="#thresholds-table"
+      hx-trigger="change from:select"
+      hx-push-url="true">
+  <select name="degree" class="inline-input" aria-label="Stopień studiów">
+    {% for code, lbl in degrees %}
+      <option value="{{ code }}"{% if degree == code %} selected{% endif %}>{{ lbl }}</option>
+    {% endfor %}
+  </select>
+  <select name="mode" class="inline-input" aria-label="Tryb studiów">
+    <option value="">Wszystkie tryby</option>
+    {% for code, lbl in modes %}
+      <option value="{{ code }}"{% if mode == code %} selected{% endif %}>{{ lbl }}</option>
+    {% endfor %}
+  </select>
+</form>
+
+<div id="thresholds-table">
+  {% include "web/partials/thresholds_table.html" %}
+</div>
+{% endblock %}

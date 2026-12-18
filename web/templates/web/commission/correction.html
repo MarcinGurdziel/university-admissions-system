@@ -1,0 +1,47 @@
+{% extends "web/base.html" %}
+{% block title %}Korekta wyniku · {{ app.candidate.first_name }} {{ app.candidate.last_name }}{% endblock %}
+{% block content %}
+<div style="margin-bottom:14px;">
+  <a href="/komisja/ranking/{{ app.offer_id }}" class="btn btn-secondary btn-sm">← Wróć do rankingu</a>
+</div>
+
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Korekta opublikowanego wyniku</h1>
+    <p class="page-desc">Poprzednia wersja listy pozostaje niezmienna w historii. Korekta przeliczy całą listę tej oferty w bieżącej turze, utworzy nową wersję publikacji i powiadomi kandydatów.</p>
+  </div>
+</div>
+
+{% if error %}
+  <div class="alert alert-error">{{ error }}</div>
+{% endif %}
+
+<div class="card" style="max-width:640px;">
+  <h2 class="card-title">{{ app.candidate.first_name }} {{ app.candidate.last_name }} · {{ app.offer.program.name }}</h2>
+  <p class="card-subtitle">Tura {{ app.round.number }} · {{ app.offer.get_degree_display }} · {{ app.offer.get_mode_display }}</p>
+
+  {% if not fields %}
+    <div class="alert alert-warn">Kolejność zgłoszeń na studiach podyplomowych nie podlega ręcznemu przestawianiu.</div>
+  {% else %}
+    <form method="post">
+      {% csrf_token %}
+      <div class="form-grid">
+        {% for key, label, value in fields %}
+          <div class="field">
+            <label for="id_{{ key }}">{{ label }}</label>
+            <input id="id_{{ key }}" name="{{ key }}" type="text" value="{{ value }}" required>
+          </div>
+        {% endfor %}
+      </div>
+      <div class="field">
+        <label for="id_reason">Uzasadnienie i podstawa korekty *</label>
+        <textarea id="id_reason" name="reason" required placeholder="Np. uznanie odwołania na podstawie nowego zaświadczenia OKE…"></textarea>
+      </div>
+      <div class="btn-row">
+        <button type="submit" class="btn">Opublikuj nową wersję listy</button>
+        <a class="btn btn-secondary" href="/komisja/ranking/{{ app.offer_id }}">Anuluj</a>
+      </div>
+    </form>
+  {% endif %}
+</div>
+{% endblock %}

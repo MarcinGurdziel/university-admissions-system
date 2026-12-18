@@ -1,0 +1,110 @@
+{% extends "web/base.html" %}
+{% block title %}{% if mode_form == 'create' %}Nowa oferta{% else %}Konfiguracja oferty{% endif %}{% endblock %}
+{% block content %}
+<div style="margin-bottom:14px;">
+  <a href="/komisja/kierunki" class="btn btn-secondary btn-sm">← Wróć do kierunków i list</a>
+</div>
+
+<div class="page-header">
+  <div>
+    <h1 class="page-title">{% if mode_form == 'create' %}Nowa oferta studiów{% else %}Warunki oferty · {{ offer.program.name }}{% endif %}</h1>
+    <p class="page-desc">Oferty można tworzyć i konfigurować przed rozpoczęciem pierwszej tury danego stopnia i przed złożeniem pierwszego zgłoszenia.</p>
+  </div>
+</div>
+
+{% if error %}
+  <div class="alert alert-error">{{ error }}</div>
+{% endif %}
+
+<div class="card" style="max-width:860px;">
+  <form method="post">
+    {% csrf_token %}
+    {% if mode_form == 'create' %}
+      <div class="form-grid">
+        <div class="field">
+          <label for="id_faculty">Wydział *</label>
+          <select id="id_faculty" name="faculty_id" required>
+            {% for fac in faculties %}<option value="{{ fac.id }}">{{ fac.code }} — {{ fac.name }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label for="id_name">Nazwa kierunku *</label>
+          <input id="id_name" name="name" type="text" required maxlength="200">
+        </div>
+        <div class="field">
+          <label for="id_degree">Stopień *</label>
+          <select id="id_degree" name="degree">
+            {% for code, lbl in degrees %}<option value="{{ code }}">{{ lbl }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label for="id_mode">Tryb *</label>
+          <select id="id_mode" name="mode">
+            {% for code, lbl in modes %}<option value="{{ code }}">{{ lbl }}</option>{% endfor %}
+          </select>
+        </div>
+      </div>
+      <div class="field">
+        <label for="id_desc">Opis kierunku (wymagany dla nowego kierunku)</label>
+        <textarea id="id_desc" name="description" maxlength="3000"></textarea>
+      </div>
+    {% else %}
+      <p class="card-subtitle">{{ offer.program.faculty.code }} · {{ offer.get_degree_display }} · {{ offer.get_mode_display }}</p>
+    {% endif %}
+
+    <div class="form-grid">
+      <div class="field">
+        <label for="id_cap">Limit miejsc *</label>
+        <input id="id_cap" name="capacity" type="number" min="1" max="2000" required value="{% if offer %}{{ offer.capacity }}{% else %}30{% endif %}">
+      </div>
+      <div class="field">
+        <label for="id_min">Minimum uruchomienia *</label>
+        <input id="id_min" name="minimum" type="number" min="1" max="2000" required value="{% if offer %}{{ offer.minimum }}{% else %}20{% endif %}">
+      </div>
+      <div class="field">
+        <label for="id_fee">Opłata rekrutacyjna (zł) *</label>
+        <input id="id_fee" name="fee" type="text" required value="{% if offer %}{{ offer.fee }}{% else %}85.00{% endif %}">
+      </div>
+      <div class="field">
+        <label for="id_tuition">Czesne semestralne (dla trybów odpłatnych)</label>
+        <input id="id_tuition" name="tuition" type="text" value="{% if offer and offer.tuition_per_semester %}{{ offer.tuition_per_semester }}{% endif %}" placeholder="np. 4500.00">
+      </div>
+    </div>
+
+    <label class="check-row">
+      <input type="checkbox" name="portfolio_required"{% if offer and offer.portfolio_required %} checked{% endif %}>
+      Portfolio obowiązkowe
+    </label>
+    <label class="check-row">
+      <input type="checkbox" name="portfolio_bonus"{% if offer and offer.portfolio_bonus %} checked{% endif %}>
+      Wyróżnione portfolio podnosi P2 do 100 (tylko I stopień)
+    </label>
+
+    {% if mode_form == 'create' or offer.degree == 'I' %}
+      <div class="grid-2" style="margin-top:12px;">
+        <div class="field">
+          <label>Dopuszczone rozszerzenia maturalne (I stopień)</label>
+          <div style="max-height:200px; overflow-y:auto; border:1px solid var(--pk-border); border-radius:8px; padding:8px;">
+            {% for s in all_subjects %}
+              <label class="check-row"><input type="checkbox" name="subjects" value="{{ s }}"{% if s in selected_subjects %} checked{% endif %}> {{ s }}</label>
+            {% endfor %}
+          </div>
+        </div>
+        <div class="field">
+          <label>Dopuszczone kwalifikacje zawodowe (I stopień)</label>
+          <div style="max-height:200px; overflow-y:auto; border:1px solid var(--pk-border); border-radius:8px; padding:8px;">
+            {% for p in all_professions %}
+              <label class="check-row"><input type="checkbox" name="professions" value="{{ p }}"{% if p in selected_professions %} checked{% endif %}> {{ p }}</label>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+    {% endif %}
+
+    <div class="btn-row" style="margin-top:14px;">
+      <button type="submit" class="btn">{% if mode_form == 'create' %}Utwórz ofertę{% else %}Zapisz warunki oferty{% endif %}</button>
+      <a class="btn btn-secondary" href="/komisja/kierunki">Anuluj</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

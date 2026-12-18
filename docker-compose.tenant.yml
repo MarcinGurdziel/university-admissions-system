@@ -1,0 +1,156 @@
+# Dedykowany, izolowany stos kontenerowy per najemca (multi-tenant).
+# Umożliwia uruchomienie niezależnej instancji uczelni z własną bazą danych, wolumenem plików,
+# klastrem Kafka KRaft, domeną/portem, rolą DB o najmniejszych uprawnieniach (pk_app) i przypiętymi tagami obrazów:
+#
+#   python tools/provision_tenant.py --tenant agh --port 8082
+#   docker compose -p pk-tenant-agh --env-file .env.tenant-agh -f docker-compose.tenant.yml up -d --build
+
+services:
+  kafka:
+    image: apache/kafka:3.9.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      CLUSTER_ID: "${KAFKA_CLUSTER_ID}"
+    volumes:
+      - tenant_kafka:/tmp/kraft-combined-logs
+    networks: [mesh-net]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+
+  admissions-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: rekrutacja_${TENANT_ID}
+      POSTGRES_USER: tenant_owner
+      POSTGRES_PASSWORD: ${ADMISSIONS_DB_PASSWORD}
+    volumes:
+      - tenant_admissions_db:/var/lib/postgresql/data
+    networks: [admissions-db-net]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tenant_owner -d rekrutacja_${TENANT_ID}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  audit-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: audit_${TENANT_ID}
+      POSTGRES_USER: tenant_audit
+      POSTGRES_PASSWORD: ${AUDIT_DB_PASSWORD}
+    volumes:
+      - tenant_audit_db:/var/lib/postgresql/data
+    networks: [audit-db-net]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tenant_audit -d audit_${TENANT_ID}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  admissions-core:
+    build:
+      context: .
+      dockerfile: microservices/admissions-service/Dockerfile
+    image: pk-admissions-core:${ADMISSIONS_IMAGE_TAG:-1.1.0}
+    environment:
+      PORT: 8000
+      TENANT_PORT: ${TENANT_PORT}
+      PK_CLOUD: "1"
+      PK_TRUST_PROXY: "1"
+      PK_TENANT_ID: ${TENANT_ID}
+      PK_SECRET_KEY: ${PK_SECRET_KEY}
+      PK_PUBLIC_HOST: ${TENANT_DOMAIN:-}
+      DATABASE_MIGRATION_URL: postgresql://tenant_owner:${ADMISSIONS_DB_PASSWORD}@admissions-db:5432/rekrutacja_${TENANT_ID}
+      PK_APP_DB_USER: pk_app
+      PK_APP_DB_PASSWORD: ${ADMISSIONS_APP_DB_PASSWORD}
+      DATABASE_URL: postgresql://pk_app:${ADMISSIONS_APP_DB_PASSWORD}@admissions-db:5432/rekrutacja_${TENANT_ID}
+      PK_KAFKA_BOOTSTRAP: kafka:9092
+      PK_INTERNAL_EVENT_TOKEN: ${PK_INTERNAL_EVENT_TOKEN}
+      PK_SEED_DEMO: ${PK_SEED_DEMO:-0}
+      PK_DEMO_PASSWORD: ${PK_DEMO_PASSWORD:-}
+      PK_SERVER_HOSTS: localhost,127.0.0.1,api-gateway,admissions-core
+    volumes:
+      - tenant_files:/data
+    depends_on:
+      admissions-db:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks: [admissions-db-net, mesh-net]
+
+  notification-audit:
+    build:
+      context: microservices/notification-audit-service
+      dockerfile: Dockerfile
+    image: pk-notification-audit:${NOTIFICATION_IMAGE_TAG:-1.0.0}
+    environment:
+      PORT: 8002
+      PK_TENANT_ID: ${TENANT_ID}
+      NOTIFICATION_DB_URL: postgresql://tenant_audit:${AUDIT_DB_PASSWORD}@audit-db:5432/audit_${TENANT_ID}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      PK_INTERNAL_EVENT_TOKEN: ${PK_INTERNAL_EVENT_TOKEN}
+    depends_on:
+      audit-db:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks: [audit-db-net, mesh-net]
+
+  web-client:
+    build:
+      context: microservices/client-service
+      dockerfile: Dockerfile
+    image: pk-web-client:${CLIENT_IMAGE_TAG:-1.0.0}
+    environment:
+      PORT: 8001
+      PK_TENANT_ID: ${TENANT_ID}
+      API_GATEWAY_URL: http://api-gateway:8080
+    depends_on: [admissions-core]
+    networks: [edge-net, mesh-net]
+
+  api-gateway:
+    build:
+      context: microservices/api-gateway
+      dockerfile: Dockerfile
+    image: pk-api-gateway:${GATEWAY_IMAGE_TAG:-1.0.0}
+    ports:
+      - "${TENANT_PORT}:8080"
+    environment:
+      PORT: 8080
+      PK_TENANT_ID: ${TENANT_ID}
+      ADMISSIONS_CORE_URL: http://admissions-core:8000
+      WEB_CLIENT_URL: http://web-client:8001
+      NOTIFICATION_AUDIT_URL: http://notification-audit:8002
+      PK_INTERNAL_EVENT_TOKEN: ${PK_INTERNAL_EVENT_TOKEN}
+      GATEWAY_RATE_LIMIT_PER_MIN: ${GATEWAY_RATE_LIMIT_PER_MIN:-300}
+    depends_on: [admissions-core, web-client, notification-audit]
+    networks: [edge-net, mesh-net]
+
+# Izolowane sieci wewnętrzne najemcy: tylko api-gateway i web-client są wpięte do edge-net.
+networks:
+  edge-net:
+  mesh-net:
+    internal: true
+  admissions-db-net:
+    internal: true
+  audit-db-net:
+    internal: true
+
+volumes:
+  tenant_kafka:
+  tenant_admissions_db:
+  tenant_audit_db:
+  tenant_files:

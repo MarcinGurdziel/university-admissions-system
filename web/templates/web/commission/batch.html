@@ -1,0 +1,84 @@
+{% extends "web/base.html" %}
+{% block title %}Operacja zbiorcza{% endblock %}
+{% block content %}
+<div style="margin-bottom:14px;">
+  <a href="{% if operation == 'publish' %}/komisja/kierunki{% else %}/komisja/weryfikacja{% endif %}" class="btn btn-secondary btn-sm">← Wróć</a>
+</div>
+
+<div class="page-header">
+  <div>
+    <h1 class="page-title">{% if operation == 'publish' %}Zbiorcza publikacja gotowych list{% else %}Zbiorcze zatwierdzanie zgłoszeń{% endif %}</h1>
+    <p class="page-desc">Zaznaczono pozycji: <strong>{{ selected_count }}</strong>. Najpierw wyświetlany jest bezpieczny podgląd (wycofywany w transakcji) z powodami ewentualnego pominięcia.</p>
+  </div>
+</div>
+
+{% if error %}
+  <div class="alert alert-error">{{ error }}</div>
+{% endif %}
+
+<div class="card">
+  <form method="post" action="/komisja/zbiorczo">
+    {% csrf_token %}
+    <input type="hidden" name="operation" value="{{ operation }}">
+    {% for ident in ids %}<input type="hidden" name="ids" value="{{ ident }}">{% endfor %}
+
+    {% if operation == 'verify' and not committed %}
+      <label class="check-row">
+        <input type="checkbox" name="payment_matches"{% if payment_matches %} checked{% endif %}>
+        Sprawdziłem(-am) wszystkie potwierdzenia przelewów. Kwoty są zgodne z opłatą.
+      </label>
+      {% if need_photo %}
+        <label class="check-row">
+          <input type="checkbox" name="photo_approved"{% if photo_approved %} checked{% endif %}>
+          Obejrzałem(-am) zdjęcia oczekujące na akceptację. Są poprawne.
+        </label>
+      {% endif %}
+      {% if need_portfolio %}
+        <label class="check-row">
+          <input type="checkbox" name="portfolio_checked"{% if portfolio_checked %} checked{% endif %}>
+          Sprawdziłem(-am) i akceptuję wymagane portfolio.
+        </label>
+      {% endif %}
+      <div class="btn-row" style="margin-top:12px;">
+        <button type="submit" name="mode" value="preview" class="btn btn-secondary">Sprawdź gotowe pozycje (podgląd)</button>
+        {% if result and ready_ids %}
+          {% for rid in ready_ids %}<input type="hidden" name="ready_ids" value="{{ rid }}">{% endfor %}
+          <button type="submit" name="mode" value="commit" class="btn btn-teal">Zatwierdź gotowe ({{ ready_ids|length }}) ✓</button>
+        {% endif %}
+      </div>
+    {% elif operation == 'publish' and not committed %}
+      {% if result and ready_ids %}
+        {% for rid in ready_ids %}<input type="hidden" name="ready_ids" value="{{ rid }}">{% endfor %}
+        <button type="submit" name="mode" value="commit" class="btn btn-teal">Opublikuj gotowe listy ({{ ready_ids|length }}) ✓</button>
+      {% endif %}
+    {% endif %}
+  </form>
+</div>
+
+{% if result %}
+  <div class="card">
+    <h2 class="card-title">
+      {% if committed %}Zapisano: {{ result.success }}{% else %}Gotowe do wykonania: {{ result.success }}{% endif %}
+      · Pominięte / wymaga uwagi: {{ skipped_count }}
+    </h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Pozycja</th><th>Stan</th><th>Szczegóły</th></tr></thead>
+        <tbody>
+          {% for item in result.results %}
+            <tr>
+              <td><strong>{{ item.subject }}</strong></td>
+              <td>
+                <span class="chip {% if item.ok %}chip-teal{% else %}chip-warn{% endif %}">
+                  {% if item.ok %}{% if committed %}Zapisano{% else %}Gotowe{% endif %}{% else %}Pominięte{% endif %}
+                </span>
+              </td>
+              <td>{{ item.message }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,60 @@
+<div class="grid-metrics">
+  <div class="card card-tight" style="margin:0;"><div class="metric-val" style="color:var(--pk-royal);">Tura {{ preview.round }}</div><div class="metric-lbl">Aktywna tura</div></div>
+  <div class="card card-tight" style="margin:0;"><div class="metric-val" style="color:var(--pk-teal);">{{ preview.available }}</div><div class="metric-lbl">Dostępne miejsca</div></div>
+  <div class="card card-tight" style="margin:0;"><div class="metric-val" style="color:var(--pk-purple);">{{ preview.qualified }}</div><div class="metric-lbl">W limicie (remisy: +{{ preview.overflow }})</div></div>
+  <div class="card card-tight" style="margin:0;"><div class="metric-val" style="color:var(--pk-warn);">{{ preview.pending }}</div><div class="metric-lbl">Oczekuje na weryfikację</div></div>
+</div>
+
+<div class="btn-row" style="margin-bottom:14px; justify-content:space-between;">
+  <div>
+    {% if preview.published_version %}
+      <span class="chip chip-info">Opublikowano · wersja {{ preview.published_version }}</span>
+    {% elif preview.publication_ready %}
+      <span class="chip chip-teal">Lista gotowa do publikacji</span>
+    {% else %}
+      <span class="chip chip-muted">Ranking roboczy</span>
+    {% endif %}
+  </div>
+  {% if preview.publication_ready %}
+    <form method="post" action="/komisja/kierunki/{{ offer.id }}/publikuj">
+      {% csrf_token %}
+      <input type="hidden" name="expected_round" value="{{ preview.round }}">
+      <input type="hidden" name="next" value="/komisja/ranking/{{ offer.id }}">
+      <button type="submit" class="btn btn-teal">Opublikuj wyniki tury {{ preview.round }} ✓</button>
+    </form>
+  {% endif %}
+</div>
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr><th>Miejsce</th><th>Kandydat</th><th>Wynik</th><th>Kwalifikacja</th><th>Status</th><th>Złożono</th><th>Akcje</th></tr>
+    </thead>
+    <tbody>
+      {% for r in preview.rows %}
+        <tr>
+          <td><strong>{{ r.rank }}</strong></td>
+          <td>{{ r.candidate }}</td>
+          <td><strong>{{ r.score|default:"kolejność" }}</strong></td>
+          <td>
+            <span class="chip {% if r.selected %}chip-teal{% else %}chip-warn{% endif %}">
+              {% if r.selected %}W limicie{% else %}Rezerwa{% endif %}
+            </span>
+          </td>
+          <td>{{ r.status_label }}</td>
+          <td class="field-hint">{{ r.submitted_fmt }}</td>
+          <td>
+            <div class="btn-row">
+              <a class="btn btn-secondary btn-sm" href="/komisja/weryfikacja/{{ r.id }}">Zgłoszenie</a>
+              {% if r.can_correct %}
+                <a class="btn btn-secondary btn-sm" href="/komisja/korekta/{{ r.id }}">Korekta</a>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="7" style="color:var(--pk-muted);">Brak zweryfikowanych kandydatów w bieżącej turze.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

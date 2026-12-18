@@ -1,0 +1,53 @@
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Kierunek</th>
+        <th>Wydz.</th>
+        <th class="num" title="Limit / Minimum uruchomienia">Lim./Min.</th>
+        <th class="num" title="Potwierdzone miejsca">Potw.</th>
+        <th class="num" title="Oczekujące na weryfikację">Weryf.</th>
+        <th>Stan publikacji</th>
+        <th>Akcje</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for o in offers %}
+        <tr>
+          <td>
+            <strong>{{ o.name }}</strong>
+            <div class="field-hint">{{ o.degree }} · {% if o.mode == 'S' %}Stacjonarne{% else %}Niestacjonarne{% endif %}</div>
+          </td>
+          <td class="cell-nowrap"><span class="chip" style="background:{{ o.color }}18; color:{{ o.color }};">{{ o.faculty }}</span></td>
+          <td class="num">{{ o.capacity }}/{{ o.minimum }}</td>
+          <td class="num"><strong>{{ o.confirmed }}</strong></td>
+          <td class="num">{{ o.pending_review }}</td>
+          <td>
+            <span class="chip chip-wrap {% if o.publication_phase == 'ready' %}chip-teal{% elif o.publication_phase == 'published' %}chip-info{% elif o.publication_phase == 'review' %}chip-warn{% else %}chip-muted{% endif %}">
+              {{ o.publication_message }}
+            </span>
+          </td>
+          <td class="cell-nowrap">
+            <div class="btn-row" style="gap:5px; flex-wrap:nowrap;">
+              <a class="btn btn-secondary btn-xs" href="/komisja/ranking/{{ o.id }}">Ranking</a>
+              <a class="btn btn-secondary btn-xs" href="/komisja/kierunki/{{ o.id }}/publikacje">Listy</a>
+              {% if o.configurable %}
+                <a class="btn btn-secondary btn-xs" href="/komisja/kierunki/{{ o.id }}/edytuj">Warunki</a>
+              {% endif %}
+              {% if o.publication_phase == 'ready' %}
+                <form method="post" action="/komisja/kierunki/{{ o.id }}/publikuj" style="margin:0;">
+                  {% csrf_token %}
+                  <input type="hidden" name="expected_round" value="{{ o.round }}">
+                  <input type="hidden" name="next" value="/komisja/kierunki">
+                  <button type="submit" class="btn btn-teal btn-xs">Opublikuj</button>
+                </form>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="7" style="color:var(--pk-muted);">Brak ofert pasujących do filtrów.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

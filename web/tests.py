@@ -1,0 +1,792 @@
+"""Kompleksowe testy integracyjne i E2E portalu webowego (Gość, Kandydat, Komisja) oraz administracyjnego API ratunkowego."""
+from decimal import Decimal
+from io import BytesIO
+from unittest.mock import patch
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import call_command
+from django.test import Client, TestCase
+from PIL import Image
+import pyotp
+from reportlab.pdfgen import canvas as pdf_canvas
+from rest_framework.test import APIClient
+
+from admissions import profiles, services
+from admissions.identity import demo_pesel
+from admissions.models import (
+    Application, AuditEvent, Campaign, CandidateContact, CandidateIdentity,
+    Diploma, Document, ExamResult, HousingApplication, Offer, ProfileDocument,
+    ProfilePhoto, Publication, Residence, Session, User,
+)
+from web.auth import COOKIE_NAME
+
+
+def _png_bytes(width=240, height=240, color=(20, 60, 120)):
+    buf = BytesIO()
+    Image.new('RGB', (width, height), color=color).save(buf, format='PNG')
+    return buf.getvalue()
+
+
+def _pdf_bytes(text='Dokument testowy'):
+    buf = BytesIO()
+    c = pdf_canvas.Canvas(buf)
+    c.drawString(72, 720, text)
+    c.save()
+    return buf.getvalue()
+
+
+class WebPortalTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.demo_pw = 'TestPortalPass123!'
+        call_command('seed_demo', password=cls.demo_pw, verbosity=0)
+
+    def _web_login(self, email, password=None, code=''):
+        client = Client(enforce_csrf_checks=False)
+        resp = client.post('/logowanie', {'email': email, 'password': password or self.demo_pw, 'code': code})
+        return client, resp
+
+    def _api_admin(self):
+        client = APIClient()
+        res = client.post('/api/login', {'email': 'admin@demo.local', 'password': self.demo_pw}, format='json')
+        self.assertEqual(res.status_code, 200)
+        client.credentials(HTTP_AUTHORIZATION='Bearer ' + res.json()['token'])
+        return client
+
+    def test_guest_pages_and_htmx_filters(self):
+        client = Client()
+        for url in ('/odkryj', '/kierunki', '/zycie-na-pk', '/wykladowcy', '/krakow', '/progi'):
+            resp = client.get(url)
+            self.assertEqual(resp.status_code, 200, url)
+        partial = client.get('/kierunki?q=Informatyka', HTTP_HX_REQUEST='true')
+        self.assertEqual(partial.status_code, 200)
+        self.assertContains(partial, 'Informatyka')
+        self.assertNotContains(partial, '<!DOCTYPE html>')
+        thresh_partial = client.get('/progi?degree=II&mode=S', HTTP_HX_REQUEST='true')
+        self.assertEqual(thresh_partial.status_code, 200)
+        self.assertNotContains(thresh_partial, '<!DOCTYPE html>')
+
+    def test_csrf_enforced_on_web_post(self):
+        client = Client(enforce_csrf_checks=True)
+        resp = client.post('/logowanie', {'email': 'kandydat@demo.local', 'password': self.demo_pw})
+        self.assertEqual(resp.status_code, 403)
+
+    def test_admin_blocked_from_web_portal(self):
+        client, resp = self._web_login('admin@demo.local')
+        self.assertEqual(resp.status_code, 200)
+        self.assertNotIn(COOKIE_NAME, client.cookies)
+        self.assertContains(resp, 'wyłącznie w aplikacji desktopowej')
+
+    def test_desktop_admin_only_login_blocks_candidate_and_commission(self):
+        api = APIClient()
+        for email in ('kandydat@demo.local', 'komisja@demo.local'):
+            res = api.post('/api/login', {'email': email, 'password': self.demo_pw, 'desktop_admin_only': True}, format='json')
+            self.assertEqual(res.status_code, 400, email)
+            self.assertIn('wyłącznie dla administratorów', str(res.data))
+        ok = api.post('/api/login', {'email': 'admin@demo.local', 'password': self.demo_pw, 'desktop_admin_only': True}, format='json')
+        self.assertEqual(ok.status_code, 200)
+        self.assertEqual(ok.json()['user']['role'], 'admin')
+
+    def test_candidate_portal_pages_and_role_isolation(self):
+        client, resp = self._web_login('kandydat@demo.local')
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(resp['Location'], '/pulpit')
+        self.assertTrue(client.cookies[COOKIE_NAME]['httponly'])
+        self.assertEqual(client.cookies[COOKIE_NAME]['samesite'], 'Lax')
+
+        for url in ('/pulpit', '/profil', '/zgloszenia', '/harmonogram', '/akademiki', '/powiadomienia', '/bezpieczenstwo'):
+            page = client.get(url)
+            self.assertEqual(page.status_code, 200, url)
+
+        self.assertEqual(client.get('/komisja/pulpit').status_code, 403)
+
+    def test_candidate_profile_data_geoportal_photos_and_all_documents_persist(self):
+        """Szczegółowo weryfikuje dane osobowe, PESEL, Geoportal, egzaminy, zdjęcie i wszystkie 5 rodzajów dokumentów profilowych."""
+        client = Client()
+        pesel = demo_pesel(991002)
+        reg = client.post('/rejestracja', {
+            'first_name': 'Ewa', 'last_name': 'Nowak', 'email': 'ewa.full@example.com',
+            'notification_email': 'ewa.notify@example.com', 'password': 'VeryStrongPassword1!',
+            'pesel': pesel, 'phone': '500600700',
+            'city': 'Kraków', 'street': 'Warszawska', 'building': '24', 'apartment': '5', 'postal_code': '31-155',
+        })
+        self.assertEqual(reg.status_code, 201)
+        user = User.objects.get(email='ewa.full@example.com')
+
+        # 1. Aktualizacja danych osobowych, portfolio, dyplomu, średniej (z przecinkiem) i egzaminów (podstawowy + rozszerzony)
+        upd = client.post('/profil', {
+            'op': 'save',
+            'first_name': 'Ewa Maria', 'last_name': 'Nowak-Kowalska',
+            'phone': '+48 501 602 703', 'portfolio_url': 'https://github.com/ewa-pk',
+            'notification_email': 'ewa.alerts@example.com',
+            'city': 'Rzeszów', 'street': 'Rynek', 'building': '1', 'apartment': '2A', 'postal_code': '35-064',
+            'diploma': 'inżynier informatyki', 'average': '4,75',
+            'exam_level': ['basic', 'extended', 'extended'],
+            'exam_subject': ['matematyka', 'matematyka', 'informatyka'],
+            'exam_value': ['96', '88', '94'],
+        })
+        self.assertEqual(upd.status_code, 302)
+        user.refresh_from_db()
+        self.assertEqual(user.first_name, 'Ewa Maria')
+        self.assertEqual(user.last_name, 'Nowak-Kowalska')
+        contact = CandidateContact.objects.get(user=user)
+        self.assertEqual(contact.phone, '+48501602703')
+        self.assertEqual(contact.portfolio_url, 'https://github.com/ewa-pk')
+        self.assertEqual(contact.notification_email, 'ewa.alerts@example.com')
+        res = Residence.objects.get(user=user)
+        self.assertEqual((res.city, res.building, res.apartment, res.postal_code), ('Rzeszów', '1', '2A', '35-064'))
+        self.assertEqual(Diploma.objects.get(user=user).title, 'inżynier informatyki')
+        self.assertEqual(user.exam_results.count(), 3)
+
+        # 2. Niezgodność kodu pocztowego w Geoportalu wyświetla sugestię, a ponowne save_and_locate zapisuje współrzędne
+        with patch('admissions.profiles.geocode', side_effect=profiles.PostalCodeMismatch('35-065')):
+            mismatch = client.post('/profil', {
+                'op': 'save_and_locate',
+                'first_name': 'Ewa Maria', 'last_name': 'Nowak-Kowalska',
+                'phone': '+48 501 602 703', 'portfolio_url': '', 'notification_email': '',
+                'city': 'Rzeszów', 'street': 'Rynek', 'building': '1', 'apartment': '2A', 'postal_code': '35-064',
+                'diploma': 'inżynier informatyki', 'average': '4.75',
+                'exam_level': ['basic'], 'exam_subject': ['matematyka'], 'exam_value': ['96'],
+            })
+            self.assertEqual(mismatch.status_code, 200)
+            self.assertContains(mismatch, '35-065')
+
+        with patch('admissions.profiles.geocode', return_value=(Decimal('50.037453'), Decimal('22.004717'))):
+            located = client.post('/profil', {
+                'op': 'save_and_locate',
+                'first_name': 'Ewa Maria', 'last_name': 'Nowak-Kowalska',
+                'phone': '+48 501 602 703', 'portfolio_url': '', 'notification_email': '',
+                'city': 'Rzeszów', 'street': 'Rynek', 'building': '1', 'apartment': '2A', 'postal_code': '35-065',
+                'diploma': 'inżynier informatyki', 'average': '4.75',
+                'exam_level': ['basic', 'extended'], 'exam_subject': ['matematyka', 'informatyka'], 'exam_value': ['96', '94'],
+            })
+            self.assertEqual(located.status_code, 302)
+            res.refresh_from_db()
+            self.assertIsNotNone(res.latitude)
+
+        # 3. Przesyłanie zdjęcia: odrzucenie zbyt małego obrazu, akceptacja poprawnego PNG, podmiana na v2 i podgląd inline
+        bad_photo = SimpleUploadedFile('tiny.png', _png_bytes(50, 50), content_type='image/png')
+        r_bad = client.post('/profil/zdjecie', {'file': bad_photo}, follow=True)
+        self.assertEqual(ProfilePhoto.objects.filter(user=user).count(), 0)
+        self.assertContains(r_bad, '200')
+
+        p1 = SimpleUploadedFile('portret1.png', _png_bytes(240, 240, (10, 40, 90)), content_type='image/png')
+        self.assertEqual(client.post('/profil/zdjecie', {'file': p1}).status_code, 302)
+        p2 = SimpleUploadedFile('portret2.png', _png_bytes(240, 240, (80, 20, 40)), content_type='image/png')
+        self.assertEqual(client.post('/profil/zdjecie', {'file': p2}).status_code, 302)
+        latest_photo = ProfilePhoto.objects.filter(user=user).order_by('-version').first()
+        self.assertEqual(latest_photo.version, 2)
+        img_resp = client.get(f'/pliki/zdjecie/{latest_photo.id}')
+        self.assertEqual(img_resp.status_code, 200)
+        self.assertEqual(img_resp['Content-Type'], 'image/png')
+
+        # 4. Przesłanie wszystkich 5 rodzajów dokumentów profilowych, odrzucenie zamaskowanego pliku EXE i weryfikacja pobrania inline
+        exe_fake = SimpleUploadedFile('evil.pdf', b'MZ\x90\x00notapdf', content_type='application/pdf')
+        r_exe = client.post('/profil/dokument', {'kind': 'education', 'file': exe_fake}, follow=True)
+        self.assertEqual(ProfileDocument.objects.filter(user=user, kind='education').count(), 0)
+        self.assertContains(r_exe, 'PDF')
+
+        for kind, _ in ProfileDocument.Kind.choices:
+            doc_file = SimpleUploadedFile(f'{kind}.pdf', _pdf_bytes(f'Plik {kind}'), content_type='application/pdf')
+            resp_doc = client.post('/profil/dokument', {'kind': kind, 'file': doc_file})
+            self.assertEqual(resp_doc.status_code, 302, kind)
+        self.assertEqual(ProfileDocument.objects.filter(user=user).count(), 5)
+
+        # Podmiana dokumentu wykształcenia -> wersja 2 i podgląd inline
+        edu2 = SimpleUploadedFile('matura_v2.pdf', _pdf_bytes('Nowa matura v2'), content_type='application/pdf')
+        client.post('/profil/dokument', {'kind': 'education', 'file': edu2})
+        latest_edu = ProfileDocument.objects.filter(user=user, kind='education').order_by('-version').first()
+        self.assertEqual(latest_edu.version, 2)
+        dl = client.get(f'/pliki/profil/{latest_edu.id}')
+        self.assertEqual(dl.status_code, 200)
+        self.assertEqual(dl['Content-Type'], 'application/pdf')
+
+    def test_full_web_application_lifecycle_candidate_and_commission(self):
+        """Pełny przepływ E2E w portalu: szkic -> opłata -> złożenie -> zwrot -> ponowne złożenie -> weryfikacja -> akademiki -> powiadomienia."""
+        cand, _ = self._web_login('kandydat@demo.local')
+        comm, _ = self._web_login('komisja@demo.local')
+        user = User.objects.get(email='kandydat@demo.local')
+
+        # Wybór otwartej oferty bez obowiązkowego portfolio, na którą Anna jeszcze nie aplikowała
+        applied_ids = set(Application.objects.filter(candidate=user).values_list('offer_id', flat=True))
+        offer = Offer.objects.filter(degree='I', mode='S', state='open', portfolio_required=False).exclude(id__in=applied_ids).first()
+        created = cand.post(f'/zgloszenia/utworz/{offer.id}')
+        self.assertEqual(created.status_code, 302)
+        app_id = int(created['Location'].rstrip('/').split('/')[-1])
+
+        # Złożenie zgłoszenia bez potwierdzenia opłaty kończy się komunikatem błędu flash
+        fail_sub = cand.post(f'/zgloszenia/{app_id}', {'op': 'submit'}, follow=True)
+        self.assertEqual(fail_sub.status_code, 200)
+        self.assertContains(fail_sub, 'przelewu')
+
+        # Przesłanie pliku PDF z potwierdzeniem opłaty bezpośrednio w zgłoszeniu i złożenie wniosku
+        fee_pdf = SimpleUploadedFile('przelew.pdf', _pdf_bytes('Przelew 85 zl'), content_type='application/pdf')
+        self.assertEqual(cand.post(f'/zgloszenia/{app_id}', {'op': 'upload_fee', 'file': fee_pdf}).status_code, 302)
+        self.assertEqual(cand.post(f'/zgloszenia/{app_id}', {'op': 'submit'}).status_code, 302)
+        app_obj = Application.objects.get(pk=app_id)
+        self.assertEqual(app_obj.status, 'submitted')
+
+        # Komisja przegląda zgłoszenie i zwraca je do poprawy, kandydatka ponownie składa, a komisja zatwierdza
+        rev_page = comm.get(f'/komisja/weryfikacja/{app_id}')
+        self.assertEqual(rev_page.status_code, 200)
+        photo = services.current_photo(user.id)
+
+        ret = comm.post(f'/komisja/weryfikacja/{app_id}', {
+            'op': 'correct',
+            'feedback': 'Proszę dołączyć wyraźniejszy skan przelewu.',
+            'expected_revision': str(app_obj.revision),
+            'expected_photo_id': str(photo.id),
+        })
+        self.assertEqual(ret.status_code, 302)
+        app_obj.refresh_from_db()
+        self.assertEqual(app_obj.status, 'correction')
+
+        # Kandydatka widzi nieprzeczytane powiadomienie i oznacza powiadomienia jako przeczytane
+        self.assertGreater(user.notifications.filter(read=False).count(), 0)
+        self.assertEqual(cand.post('/powiadomienia').status_code, 302)
+        self.assertEqual(user.notifications.filter(read=False).count(), 0)
+
+        # Ponowne złożenie zgłoszenia przez kandydatkę
+        self.assertEqual(cand.post(f'/zgloszenia/{app_id}', {'op': 'submit'}).status_code, 302)
+        app_obj.refresh_from_db()
+        self.assertEqual(app_obj.status, 'submitted')
+
+        # Komisja zatwierdza opłatę i zdjęcie kandydata
+        ver = comm.post(f'/komisja/weryfikacja/{app_id}', {
+            'op': 'verify',
+            'payment_matches': 'on',
+            'photo_approved': 'on',
+            'portfolio_grade': 'accepted' if offer.portfolio_required else 'none',
+            'bonus_category': '',
+            'feedback': 'Wszystko poprawne.',
+            'expected_revision': str(app_obj.revision),
+            'expected_photo_id': str(photo.id),
+        })
+        self.assertEqual(ver.status_code, 302)
+        app_obj.refresh_from_db()
+        self.assertEqual(app_obj.status, 'verified')
+
+        # Komisja sprawdza częściowy widok rankingu na żywo, statystyki akademików oraz eksport CSV
+        live = comm.get(f'/komisja/ranking/{offer.id}?partial=1', HTTP_HX_REQUEST='true')
+        self.assertEqual(live.status_code, 200)
+        self.assertContains(live, 'Anna Kowalska')
+        self.assertEqual(comm.get('/komisja/akademiki').status_code, 200)
+        csv_resp = comm.get('/komisja/eksport-csv')
+        self.assertEqual(csv_resp.status_code, 200)
+        self.assertIn('text/csv', csv_resp['Content-Type'])
+
+        # Kandydatka składa, zmienia preferencję oraz wycofuje wniosek o akademik
+        self.assertEqual(cand.post('/akademiki', {'op': 'apply', 'preferred': 'DS2'}).status_code, 302)
+        h_req = HousingApplication.objects.get(candidate=user, campaign=offer.campaign)
+        self.assertEqual((h_req.preferred_id, h_req.status), ('DS2', 'pending'))
+        self.assertEqual(cand.post('/akademiki', {'op': 'apply', 'preferred': 'DS4'}).status_code, 302)
+        h_req.refresh_from_db()
+        self.assertEqual(h_req.preferred_id, 'DS4')
+        self.assertEqual(cand.post('/akademiki', {'op': 'withdraw'}).status_code, 302)
+        h_req.refresh_from_db()
+        self.assertEqual(h_req.status, 'withdrawn')
+
+    def test_web_totp_setup_enable_login_disable_and_sync_endpoint(self):
+        from admissions.tests import fixed_totp
+
+        @fixed_totp
+        def _run():
+            cand, _ = self._web_login('kandydat@demo.local')
+            # Punkt /sync zwraca 204 przy braku zmian oraz 200 przy rozbieżnej rewizji
+            from admissions.api import workspace_revision
+            user = User.objects.get(email='kandydat@demo.local')
+            rev = workspace_revision()
+            unread = user.notifications.filter(read=False).count()
+            self.assertEqual(cand.get(f'/sync?rev={rev}&unread={unread}').status_code, 204)
+            self.assertEqual(cand.get('/sync?rev=0&unread=0').status_code, 200)
+
+            # Konfiguracja TOTP -> renderowanie kodu QR SVG -> aktywacja -> wyłączenie
+            setup = cand.post('/bezpieczenstwo', {'op': 'setup'})
+            self.assertEqual(setup.status_code, 200)
+            self.assertContains(setup, '<svg')
+            user = User.objects.get(email='kandydat@demo.local')
+            secret = user.totp_pending
+            self.assertTrue(secret)
+
+            code = pyotp.TOTP(secret).now()
+            enable = cand.post('/bezpieczenstwo', {'op': 'enable', 'code': code})
+            self.assertEqual(enable.status_code, 200)
+            user.refresh_from_db()
+            self.assertEqual(user.totp_secret, secret)
+
+            # Wyłączenie weryfikacji TOTP
+            dis = cand.post('/bezpieczenstwo', {'op': 'disable', 'password': self.demo_pw, 'code': pyotp.TOTP(secret).now()})
+            self.assertEqual(dis.status_code, 302)
+            user.refresh_from_db()
+            self.assertEqual(user.totp_secret, '')
+
+        _run()
+
+    def test_commission_batch_preview_and_commit(self):
+        comm, _ = self._web_login('komisja@demo.local')
+        submitted = list(Application.objects.filter(status='submitted', bonus_claimed=False, offer__portfolio_required=False)[:2])
+        self.assertTrue(submitted)
+        ids = [str(a.id) for a in submitted]
+        prev = comm.post('/komisja/zbiorczo', {
+            'operation': 'verify', 'mode': 'preview', 'ids': ids,
+            'payment_matches': 'on', 'photo_approved': 'on',
+        })
+        self.assertEqual(prev.status_code, 200)
+        self.assertContains(prev, 'Gotowe')
+        # Podgląd (dry-run) został wycofany — zgłoszenie nadal ma status submitted
+        self.assertEqual(Application.objects.get(pk=submitted[0].id).status, 'submitted')
+
+        commit = comm.post('/komisja/zbiorczo', {
+            'operation': 'verify', 'mode': 'commit', 'ids': ids, 'ready_ids': ids,
+            'payment_matches': 'on', 'photo_approved': 'on',
+        })
+        self.assertEqual(commit.status_code, 200)
+        self.assertEqual(Application.objects.get(pk=submitted[0].id).status, 'verified')
+
+    def test_admin_rescue_actions_revoke_web_sessions_and_audit(self):
+        web_client, resp = self._web_login('kandydat@demo.local')
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(web_client.get('/pulpit').status_code, 200)
+
+        candidate = User.objects.get(email='kandydat@demo.local')
+        candidate.totp_secret = pyotp.random_base32()
+        candidate.save(update_fields=['totp_secret'])
+
+        admin = self._api_admin()
+        search = admin.get('/api/users?q=kandydat@demo.local')
+        self.assertEqual(search.status_code, 200)
+        self.assertTrue(any(u['email'] == 'kandydat@demo.local' and u['totp_enabled'] for u in search.json()))
+
+        reset = admin.post('/api/action', {'action': 'admin_reset_recovery', 'user_id': candidate.id}, format='json')
+        self.assertEqual(reset.status_code, 200)
+        self.assertTrue(reset.json()['recovery_code'])
+        self.assertEqual(Session.objects.filter(user=candidate).count(), 0)
+        self.assertEqual(web_client.get('/pulpit').status_code, 302)
+        self.assertTrue(AuditEvent.objects.filter(action='account.recovery_reset_by_admin', entity=str(candidate.id)).exists())
+
+        disable = admin.post('/api/action', {'action': 'admin_disable_totp', 'user_id': candidate.id}, format='json')
+        self.assertEqual(disable.status_code, 200)
+        candidate.refresh_from_db()
+        self.assertEqual(candidate.totp_secret, '')
+        self.assertTrue(AuditEvent.objects.filter(action='account.totp_disabled_by_admin', entity=str(candidate.id)).exists())
+
+    def test_candidate_cannot_be_promoted_to_staff_and_admin_can_create_staff(self):
+        admin = self._api_admin()
+        # Nawet nowo utworzonego kandydata bez zgłoszeń nie można awansować na konto pracownika
+        fresh_candidate = User.objects.create_user(
+            username='nowy.kandydat@example.com', email='nowy.kandydat@example.com',
+            first_name='Marek', last_name='Nowy', password='VeryStrongPassword1!', role=User.Role.CANDIDATE,
+        )
+        for target_role in ('commission', 'admin'):
+            res = admin.post('/api/action', {'action': 'role', 'user_id': fresh_candidate.id, 'role': target_role}, format='json')
+            self.assertEqual(res.status_code, 400, target_role)
+            self.assertIn('Konta kandydata nie można', str(res.data))
+        fresh_candidate.refresh_from_db()
+        self.assertEqual(fresh_candidate.role, User.Role.CANDIDATE)
+
+        # Pracownika nie można zdegradować do roli kandydata
+        commission = User.objects.get(email='komisja@demo.local')
+        demote = admin.post('/api/action', {'action': 'role', 'user_id': commission.id, 'role': 'candidate'}, format='json')
+        self.assertEqual(demote.status_code, 400)
+
+        # Administrator tworzy oddzielne konto pracownicze i przełącza role pracownicze (F02)
+        created = admin.post('/api/action', {
+            'action': 'create_staff',
+            'first_name': 'Tomasz', 'last_name': 'Komisyjny',
+            'email': 'tomasz.komisja@pk.edu.pl',
+            'password': 'StaffPassword2027!',
+            'role': 'commission',
+        }, format='json')
+        self.assertEqual(created.status_code, 201)
+        self.assertTrue(created.json()['recovery_code'])
+        staff_id = created.json()['user']['id']
+        self.assertTrue(AuditEvent.objects.filter(action='account.staff_created', entity=str(staff_id)).exists())
+
+        promoted = admin.post('/api/action', {'action': 'role', 'user_id': staff_id, 'role': 'admin'}, format='json')
+        self.assertEqual(promoted.status_code, 200)
+        self.assertEqual(User.objects.get(pk=staff_id).role, User.Role.ADMIN)
+        self.assertTrue(AuditEvent.objects.filter(action='account.role', entity=str(staff_id)).exists())
+
+    def test_security_headers_open_redirect_demo_password_and_post_logout(self):
+        from networking import CloudflareTunnel
+        guest = Client()
+        login_page = guest.get('/logowanie')
+        self.assertEqual(login_page.status_code, 200)
+        # Utwardzanie bezpieczeństwa: nagłówki i no-store na stronie logowania oraz brak wycieku demo_password w HTML
+        self.assertEqual(login_page['X-Frame-Options'], 'DENY')
+        self.assertEqual(login_page['X-Content-Type-Options'], 'nosniff')
+        self.assertIn("frame-ancestors 'none'", login_page['Content-Security-Policy'])
+        self.assertIn('no-store', login_page['Cache-Control'])
+        self.assertIn('strict-origin-when-cross-origin', login_page['Referrer-Policy'])
+        self.assertIn('camera=()', login_page['Permissions-Policy'])
+        self.assertNotContains(login_page, self.demo_pw)
+
+        # Szybkie logowanie demo po stronie serwera działa dla kandydata/komisji i blokuje administratora
+        bad_demo = guest.post('/logowanie', {'demo_account': 'admin@demo.local'})
+        self.assertEqual(bad_demo.status_code, 200)
+        self.assertNotIn(COOKIE_NAME, guest.cookies)
+        ok_demo = guest.post('/logowanie', {'demo_account': 'kandydat@demo.local', 'next': '//evil.example/phish'})
+        self.assertEqual(ok_demo.status_code, 302)
+        self.assertEqual(ok_demo['Location'], '/pulpit')
+
+        # Blokada podatności Open Redirect również w punktach końcowych przesyłania plików
+        bad_next = guest.post('/profil/zdjecie', {'next': '//evil.example/x'})
+        self.assertEqual(bad_next.status_code, 302)
+        self.assertEqual(bad_next['Location'], '/profil')
+
+        # Niepoprawne parametry /sync nigdy nie powodują błędu HTTP 500
+        self.assertIn(guest.get('/sync?rev=abc&unread=notanint').status_code, (200, 204))
+
+        # GET /wyloguj NIE usuwa sesji (ochrona przed CSRF logout), natomiast POST /wyloguj kończy sesję
+        self.assertEqual(guest.get('/wyloguj').status_code, 302)
+        self.assertEqual(guest.get('/pulpit').status_code, 200)
+        self.assertEqual(guest.post('/wyloguj').status_code, 302)
+        self.assertEqual(guest.get('/pulpit').status_code, 302)
+
+        # CloudflareTunnel odrzuca cele inne niż adresy loopback
+        with self.assertRaises(ValueError):
+            CloudflareTunnel('https://evil.example:443')
+
+    def test_admin_content_tuition_dorms_and_schedule_editing(self):
+        import tempfile
+        from datetime import timedelta
+        from django.test import override_settings
+        from admissions.models import Dormitory, Program, Round
+
+        with tempfile.TemporaryDirectory(prefix='pk-editorial-test-') as tmpdir:
+            with override_settings(DATA_DIR=tmpdir):
+                admin = self._api_admin()
+                comm_api = APIClient()
+                tok = comm_api.post('/api/login', {'email': 'komisja@demo.local', 'password': self.demo_pw}, format='json').json()['token']
+                comm_api.credentials(HTTP_AUTHORIZATION='Bearer ' + tok)
+
+                # Komisja nie ma dostępu do administracyjnych akcji edycji treści
+                self.assertEqual(comm_api.post('/api/action', {
+                    'action': 'admin_update_dormitory', 'code': 'DS1', 'name': 'X', 'address': 'Y', 'description': 'Z', 'seats': 450,
+                }, format='json').status_code, 403)
+
+                # 1. Edycja opisu kierunku, historii (story) oraz czesnego na studiach płatnych
+                paid_offer = Offer.objects.filter(mode='N', degree='I').select_related('program').first()
+                free_offer = Offer.objects.filter(mode='S', degree='I', program=paid_offer.program).first()
+                prog = paid_offer.program
+
+                # Odrzucenie ustawienia czesnego dla bezpłatnych studiów stacjonarnych
+                bad_free = admin.post('/api/action', {
+                    'action': 'admin_update_program', 'program_id': prog.id,
+                    'description': prog.description, 'offer_tuitions': {str(free_offer.id): '2500'},
+                }, format='json')
+                self.assertEqual(bad_free.status_code, 400)
+
+                upd_prog = admin.post('/api/action', {
+                    'action': 'admin_update_program', 'program_id': prog.id,
+                    'description': 'Zaktualizowany opis kierunku dla nowego rocznika.',
+                    'source': 'https://pk.edu.pl/kierunek-test',
+                    'story': {'lead': 'Nowy lead kierunku.', 'project': 'Nowy projekt.', 'career': 'Nowa kariera.'},
+                    'offer_tuitions': {str(paid_offer.id): '4890,50'},
+                }, format='json')
+                self.assertEqual(upd_prog.status_code, 200)
+                paid_offer.refresh_from_db()
+                self.assertEqual(paid_offer.tuition_per_semester, Decimal('4890.50'))
+                web_offer = Client().get(f'/kierunki/{paid_offer.id}')
+                self.assertContains(web_offer, '4890.50')
+                self.assertContains(web_offer, 'Nowy lead kierunku.')
+                self.assertTrue(AuditEvent.objects.filter(action='program.updated', entity=str(prog.id)).exists())
+
+                # 2. Edycja danych domu studenckiego (DS1)
+                upd_dorm = admin.post('/api/action', {
+                    'action': 'admin_update_dormitory', 'code': 'DS1',
+                    'name': 'Rumcajs Po Remoncie', 'address': 'ul. Skarżyńskiego 3A',
+                    'description': 'Zmodernizowane pokoje 1- i 2-osobowe.', 'seats': 465,
+                }, format='json')
+                self.assertEqual(upd_dorm.status_code, 200)
+                ds1 = Dormitory.objects.get(pk='DS1')
+                self.assertEqual((ds1.name, ds1.seats), ('Rumcajs Po Remoncie', 465))
+                self.assertTrue(AuditEvent.objects.filter(action='dormitory.updated', entity='DS1').exists())
+
+                # 3. Edycja poradników, linków i wykładowców oraz odrzucanie niebezpiecznych schematów URL (ochrona XSS)
+                bad_url = admin.post('/api/action', {
+                    'action': 'admin_update_editorial', 'section': 'discover',
+                    'payload': {
+                        'links': {'informator_url': 'javascript:alert(1)', 'syllabus_url': 'https://pk.edu.pl/',
+                                  'pg_source': 'https://pk.edu.pl/', 'fees_url': 'https://pk.edu.pl/'},
+                        'cards': [{'title': 'A', 'description': 'B', 'action': 'C', 'url': 'https://pk.edu.pl/'}],
+                    },
+                }, format='json')
+                self.assertEqual(bad_url.status_code, 400)
+
+                ed_before = admin.get('/api/editorial').json()
+                disc_payload = ed_before['discover']
+                disc_payload['cards'][0]['title'] = 'Nowy kafelek FutureLab 2028'
+                self.assertEqual(admin.post('/api/action', {
+                    'action': 'admin_update_editorial', 'section': 'discover', 'payload': disc_payload,
+                }, format='json').status_code, 200)
+                self.assertContains(Client().get('/odkryj'), 'Nowy kafelek FutureLab 2028')
+
+                krk_payload = ed_before['krakow']
+                krk_payload['sections'][0]['places'][0]['title'] = 'Rynek Główny — Edycja 2028'
+                self.assertEqual(admin.post('/api/action', {
+                    'action': 'admin_update_editorial', 'section': 'krakow', 'payload': krk_payload,
+                }, format='json').status_code, 200)
+                self.assertContains(Client().get('/krakow'), 'Rynek Główny — Edycja 2028')
+
+                lect_payload = {'radon_url': 'https://radon.nauka.gov.pl/', 'people': ed_before['lecturers']['people']}
+                lect_payload['people'][0]['name'] = 'prof. dr hab. inż. Lena Sadowska'
+                self.assertEqual(admin.post('/api/action', {
+                    'action': 'admin_update_editorial', 'section': 'lecturers', 'payload': lect_payload,
+                }, format='json').status_code, 200)
+                self.assertEqual(Client().get('/api/lecturers').json()['people'][0]['name'], 'prof. dr hab. inż. Lena Sadowska')
+                self.assertContains(Client().get('/wykladowcy'), 'prof. dr hab.')
+                self.assertEqual(Client().post('/api/lecturers', {}).status_code, 405)
+
+                # Reset treści redakcyjnych przywraca wartości domyślne
+                self.assertEqual(admin.post('/api/action', {
+                    'action': 'admin_reset_editorial', 'section': 'all',
+                }, format='json').status_code, 200)
+                self.assertNotContains(Client().get('/odkryj'), 'Nowy kafelek FutureLab 2028')
+
+                # 4. Nazwa edycji edytowalna w trakcie otwartej rekrutacji; daty tur zablokowane po starcie, dozwolone w planowaniu
+                campaign = services.current_campaign()
+                rename = admin.post('/api/action', {
+                    'action': 'admin_update_campaign_schedule', 'campaign_id': campaign.id,
+                    'name': 'Rekrutacja PK 2027/2028 (Zaktualizowana)',
+                }, format='json')
+                self.assertEqual(rename.status_code, 200)
+                campaign.refresh_from_db()
+                self.assertEqual(campaign.name, 'Rekrutacja PK 2027/2028 (Zaktualizowana)')
+
+                # Próba zmiany harmonogramu tur po rozpoczęciu edycji zostaje odrzucona
+                rounds_payload = [{
+                    'id': r.id, 'start': r.start.isoformat(),
+                    'application_end': r.application_end.isoformat(), 'end': r.end.isoformat(),
+                } for r in campaign.rounds.all()]
+                blocked_sched = admin.post('/api/action', {
+                    'action': 'admin_update_campaign_schedule', 'campaign_id': campaign.id,
+                    'name': campaign.name, 'rounds': rounds_payload,
+                }, format='json')
+                self.assertEqual(blocked_sched.status_code, 400)
+
+                # W nowej edycji planowanej (bez zgłoszeń i publikacji, przed I turą) przesunięcie tur działa i pilnuje wspólnego końca
+                plan_camp = Campaign.objects.create(
+                    name='Planowanie 2028/2029',
+                    start=campaign.start + timedelta(days=365),
+                    end=campaign.end + timedelta(days=365),
+                    demo_clock=campaign.start + timedelta(days=350),
+                )
+                created_rounds = []
+                for deg, num, d0, d1, d2 in [
+                    ('I', 1, 0, 15, 20), ('I', 2, 20, 35, 40), ('I', 3, 40, 55, 60),
+                    ('II', 1, 0, 25, 30), ('II', 2, 30, 55, 60),
+                    ('PG', 1, 0, 25, 30), ('PG', 2, 30, 55, 60),
+                ]:
+                    created_rounds.append(Round.objects.create(
+                        campaign=plan_camp, degree=deg, number=num,
+                        start=plan_camp.start + timedelta(days=d0),
+                        application_end=plan_camp.start + timedelta(days=d1),
+                        end=plan_camp.start + timedelta(days=d2),
+                    ))
+                shifted = [{
+                    'id': r.id,
+                    'start': (r.start + timedelta(days=2)).isoformat(),
+                    'application_end': (r.application_end + timedelta(days=2)).isoformat(),
+                    'end': (r.end + timedelta(days=2)).isoformat(),
+                } for r in created_rounds]
+                ok_sched = admin.post('/api/action', {
+                    'action': 'admin_update_campaign_schedule', 'campaign_id': plan_camp.id,
+                    'name': 'Planowanie 2028/2029 (Przesunięte)', 'rounds': shifted,
+                }, format='json')
+                self.assertEqual(ok_sched.status_code, 200)
+                plan_camp.refresh_from_db()
+                self.assertEqual(plan_camp.name, 'Planowanie 2028/2029 (Przesunięte)')
+                self.assertTrue(AuditEvent.objects.filter(action='campaign.schedule_updated', entity=str(plan_camp.id)).exists())
+
+    def test_editorial_media_upload_security_and_visual_cms(self):
+        from io import BytesIO
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from PIL import Image
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+
+        def make_img(fmt='JPEG', size=(640, 420), color=(24, 92, 168)):
+            buf = BytesIO()
+            mode = 'RGBA' if fmt == 'PNG' else 'RGB'
+            Image.new(mode, size, color).save(buf, format=fmt)
+            return buf.getvalue()
+
+        with TemporaryDirectory() as tmpdir:
+            with override_settings(DATA_DIR=Path(tmpdir)):
+                admin = self._api_admin()
+                cand = APIClient()
+                cand_tok = cand.post('/api/login', {'email': 'kandydat@demo.local', 'password': self.demo_pw}, format='json').json()['token']
+                cand.credentials(HTTP_AUTHORIZATION='Bearer ' + cand_tok)
+
+                # Przesyłanie mediów redakcyjnych przez osoby niebędące administratorami jest odrzucane
+                denied = cand.post('/api/editorial/media', {
+                    'kind': 'photo',
+                    'file': SimpleUploadedFile('pic.jpg', make_img('JPEG'), content_type='image/jpeg'),
+                })
+                self.assertEqual(denied.status_code, 403)
+
+                # Pliki SVG / ze skryptami są odrzucane (ochrona przed XSS)
+                svg_bad = admin.post('/api/editorial/media', {
+                    'kind': 'photo',
+                    'file': SimpleUploadedFile('evil.svg', b'<svg onload="alert(1)"/>', content_type='image/svg+xml'),
+                })
+                self.assertEqual(svg_bad.status_code, 400)
+
+                # Poprawne przesłanie banera (JPEG) i awatara (przycinanego do 512x512)
+                up_banner = admin.post('/api/editorial/media', {
+                    'kind': 'banner',
+                    'file': SimpleUploadedFile('hero.jpg', make_img('JPEG', (900, 500)), content_type='image/jpeg'),
+                })
+                self.assertEqual(up_banner.status_code, 201)
+                banner_ref = up_banner.json()['image']
+                banner_url = up_banner.json()['url']
+                self.assertTrue(banner_ref.startswith('media/'))
+                self.assertTrue(banner_url.startswith('/api/editorial/media/'))
+
+                up_avatar = admin.post('/api/editorial/media', {
+                    'kind': 'avatar',
+                    'file': SimpleUploadedFile('portrait.png', make_img('PNG', (800, 600), (10, 120, 90, 255)), content_type='image/png'),
+                })
+                self.assertEqual(up_avatar.status_code, 201)
+                avatar_ref = up_avatar.json()['image']
+                avatar_url = up_avatar.json()['url']
+                with Image.open(Path(tmpdir) / 'editorial_media' / avatar_ref.split('/', 1)[1]) as saved_avatar:
+                    self.assertEqual(saved_avatar.size, (512, 512))
+
+                # Serwowanie przesłanych mediów działa z nagłówkiem nosniff; path traversal i nieznane pliki zwracają 404
+                served = Client().get(banner_url)
+                self.assertEqual(served.status_code, 200)
+                self.assertEqual(served['X-Content-Type-Options'], 'nosniff')
+                self.assertGreater(len(b''.join(served.streaming_content)), 100)
+                if getattr(served, 'file_to_stream', None):
+                    served.file_to_stream.close()
+                self.assertEqual(Client().get('/api/editorial/media/../../local.json').status_code, 404)
+                self.assertEqual(Client().get('/api/editorial/media/evil.svg').status_code, 404)
+
+                # Zastosowanie przesłanych grafik w sekcjach Odkryj PK, Kraków, slajdach pulpitu, karcie kierunku i portrecie wykładowcy
+                ed = admin.get('/api/editorial').json()
+                disc = ed['discover']
+                disc['hero']['title'] = 'Odkryj PK — Nowa Kampania'
+                disc['hero']['image'] = banner_ref
+                self.assertEqual(admin.post('/api/action', {
+                    'action': 'admin_update_editorial', 'section': 'discover', 'payload': disc,
+                }, format='json').status_code, 200)
+                disc_html = Client().get('/odkryj').content.decode('utf-8')
+                self.assertIn('Odkryj PK — Nowa Kampania', disc_html)
+                self.assertIn(banner_url, disc_html)
+
+                krk = ed['krakow']
+                krk['sections'][0]['places'].append({
+                    'slug': 'nowa-huta', 'image': banner_ref,
+                    'title': 'Plac Centralny w Nowej Hucie',
+                    'description': 'Ikona architektury modernistycznej i zielonych alei.',
+                    'action': 'Poznaj Nową Hutę', 'url': 'https://www.krakow.pl/',
+                })
+                self.assertEqual(admin.post('/api/action', {
+                    'action': 'admin_update_editorial', 'section': 'krakow', 'payload': krk,
+                }, format='json').status_code, 200)
+                krk_html = Client().get('/krakow').content.decode('utf-8')
+                self.assertIn('Plac Centralny w Nowej Hucie', krk_html)
+                self.assertIn(banner_url, krk_html)
+
+                self.assertEqual(admin.post('/api/action', {
+                    'action': 'admin_update_editorial', 'section': 'slides',
+                    'payload': {'slides': [{'image': banner_ref, 'title': 'Kampania 2028', 'credit': 'PK'}]},
+                }, format='json').status_code, 200)
+                cand_web, _ = self._web_login('kandydat@demo.local')
+                dash_html = cand_web.get('/pulpit').content.decode('utf-8')
+                self.assertIn('Kampania 2028', dash_html)
+                self.assertIn(banner_url, dash_html)
+
+                prog_offer = Offer.objects.select_related('program').first()
+                self.assertEqual(admin.post('/api/action', {
+                    'action': 'admin_update_program', 'program_id': prog_offer.program_id,
+                    'description': prog_offer.program.description, 'source': prog_offer.program.source,
+                    'image': banner_ref,
+                }, format='json').status_code, 200)
+                self.assertIn(banner_url, Client().get(f'/kierunki/{prog_offer.id}').content.decode('utf-8'))
+
+                lect = {'radon_url': ed['lecturers']['repository']['url'], 'people': ed['lecturers']['people']}
+                lect['people'][0]['photo'] = avatar_ref
+                lect['people'][0]['avatar'] = 7
+                self.assertEqual(admin.post('/api/action', {
+                    'action': 'admin_update_editorial', 'section': 'lecturers', 'payload': lect,
+                }, format='json').status_code, 200)
+                self.assertEqual(Client().get('/api/lecturers').json()['people'][0]['photo_url'], avatar_url)
+                self.assertTrue(AuditEvent.objects.filter(action='editorial.media_uploaded').exists())
+
+    def test_kafka_producer_commit_safe_routing_and_rollback(self):
+        from django.db import transaction
+        from admissions import kafka_events, services
+        captured = []
+        kafka_events.set_test_sink(captured.append)
+        try:
+            # Weryfikacja deterministycznego kierowania zdarzeń na tematy Kafki
+            self.assertEqual(kafka_events.topic_for_action('application.submitted'), 'pk.admissions.applications')
+            self.assertEqual(kafka_events.topic_for_action('publication.created'), 'pk.admissions.rankings')
+            self.assertEqual(kafka_events.topic_for_action('housing.applied'), 'pk.admissions.housing')
+            self.assertEqual(kafka_events.topic_for_action('editorial.updated'), 'pk.admissions.editorial')
+            self.assertEqual(kafka_events.topic_for_action('account.staff_created'), 'pk.admissions.audit')
+
+            # Wycofana transakcja NIE może wyemitować żadnego zdarzenia Kafki
+            admin_user = User.objects.get(email='admin@demo.local')
+            try:
+                with transaction.atomic():
+                    services.audit(admin_user, 'application.submitted', '999', test='rollback')
+                    raise RuntimeError('simulate rollback')
+            except RuntimeError:
+                pass
+            self.assertEqual(len(captured), 0)
+
+            # Zatwierdzona akcja emituje kopertę zdarzenia zawierającą schema_version oraz klucz partycji
+            with self.captureOnCommitCallbacks(execute=True):
+                services.audit(admin_user, 'publication.created', '42', round=1)
+            self.assertEqual(len(captured), 1)
+            self.assertEqual(captured[0]['topic'], 'pk.admissions.rankings')
+            self.assertEqual(captured[0]['schema_version'], '1.0')
+            self.assertEqual(captured[0]['entity'], '42')
+            self.assertEqual(captured[0]['source_service'], 'pk-admissions-core')
+        finally:
+            kafka_events.set_test_sink(None)
+
+    def test_query_optimizations_htmx_context_and_single_record_lookups(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from admissions import services
+        from web.helpers import catalog_offers, commission_dashboard_insights, single_application, user_applications
+
+        comm, _ = self._web_login('komisja@demo.local')
+        cand, _ = self._web_login('kandydat@demo.local')
+        campaign = services.current_campaign()
+        comm_user = User.objects.get(email='komisja@demo.local')
+        cand_user = User.objects.get(email='kandydat@demo.local')
+
+        # 1. Zagregowane w SQL metryki pulpitu są identyczne z pełną agregacją w Pythonie
+        offers = catalog_offers(campaign)
+        sql_insights = commission_dashboard_insights(campaign, offers)
+        full_apps = user_applications(comm_user, campaign, include_preview=False)
+        submitted = [a for a in full_apps if a['submitted_at'] is not None]
+        self.assertEqual(sql_insights['applications'], len(submitted))
+        self.assertEqual(sql_insights['candidates'], len({a['email'] for a in submitted}))
+        self.assertEqual(sql_insights['pending'], sum(1 for a in submitted if a['status'] in ('submitted', 'correction')))
+        self.assertEqual(sql_insights['confirmed'], sum(1 for a in submitted if a['status'] == 'confirmed'))
+
+        # 2. Podgląd pojedynczego zgłoszenia i oferty ogranicza liczbę zapytań oraz egzekwuje izolację kandydata
+        any_app = Application.objects.filter(offer__campaign=campaign).exclude(candidate=cand_user).first()
+        self.assertIsNotNone(any_app)
+        self.assertIsNone(single_application(cand_user, any_app.id))
+        with CaptureQueriesContext(connection) as q_review:
+            resp = comm.get(f'/komisja/weryfikacja/{any_app.id}')
+        self.assertEqual(resp.status_code, 200)
+        self.assertLessEqual(len(q_review), 25)
+
+        # 3. Fragmenty HTMX pomijają ciężkie zapytania context processora (baner synchronizacji i filtr kolejki)
+        with CaptureQueriesContext(connection) as q_htmx:
+            htmx_resp = comm.get('/komisja/weryfikacja?status=submitted', HTTP_HX_REQUEST='true')
+        self.assertEqual(htmx_resp.status_code, 200)
+        self.assertLessEqual(len(q_htmx), 12)
+        with CaptureQueriesContext(connection) as q_sync:
+            sync_resp = cand.get('/sync?rev=0&unread=0', HTTP_HX_REQUEST='true')
+        self.assertEqual(sync_resp.status_code, 200)
+        self.assertLessEqual(len(q_sync), 5)

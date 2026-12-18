@@ -1,0 +1,30 @@
+<p class="field-hint" style="margin:0 0 10px;">Pasujące oferty: <strong>{{ offers|length }}</strong></p>
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr><th>Kierunek</th><th>Wydz.</th><th class="num">Zgłoszenia</th><th>Akcje</th></tr>
+    </thead>
+    <tbody>
+      {% for o in offers %}
+        <tr>
+          <td>
+            <strong>{{ o.name }}</strong>
+            <div class="field-hint">{{ o.degree }} · {{ o.mode_label }}{% if o.round %} · tura {{ o.round }}{% endif %}</div>
+          </td>
+          <td class="cell-nowrap"><span class="chip" style="background:{{ o.color }}18; color:{{ o.color }};">{{ o.faculty }}</span></td>
+          <td class="num"><strong>{{ o.total_apps }}</strong></td>
+          <td class="cell-nowrap">
+            <div class="btn-row" style="gap:6px; flex-wrap:nowrap;">
+              {% if o.round and not o.campaign_closed %}
+                <a class="btn btn-xs" href="/komisja/ranking/{{ o.id }}">Bieżący ranking</a>
+              {% endif %}
+              <a class="btn btn-secondary btn-xs" href="/komisja/kierunki/{{ o.id }}/publikacje">Listy</a>
+            </div>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="4" style="color:var(--pk-muted);">Brak ofert pasujących do filtrów.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

@@ -1,0 +1,27 @@
+{% extends "web/base.html" %}
+{% block title %}Życie na PK{% endblock %}
+{% block content %}
+<section class="hero">
+  <div class="hero-bg" style="background-image:url('{{ hero.image_url }}');"></div>
+  <div class="hero-overlay"></div>
+  <div class="hero-content">
+    <h1>{{ hero.title }}</h1>
+    <p>{{ hero.subtitle }}</p>
+  </div>
+</section>
+{% if hero.credit_text %}
+  <div class="credit-line">
+    {% if hero.credit_url %}<a href="{{ hero.credit_url }}" target="_blank" rel="noopener noreferrer">{{ hero.credit_text }}</a>{% else %}{{ hero.credit_text }}{% endif %}
+  </div>
+{% endif %}
+
+<div class="grid-2">
+  {% for title, desc, action_label, url in cards %}
+    <div class="card" style="display:flex; flex-direction:column; margin-bottom:0;">
+      <h2 class="card-title">{{ title }}</h2>
+      <p class="card-subtitle" style="flex:1;">{{ desc }}</p>
+      <div><a class="btn btn-secondary btn-sm" href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ action_label }} ↗</a></div>
+    </div>
+  {% endfor %}
+</div>
+{% endblock %}

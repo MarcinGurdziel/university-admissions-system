@@ -1,0 +1,63 @@
+{% extends "web/auth_base.html" %}
+{% block title %}Logowanie{% endblock %}
+{% block form_content %}
+<div x-data="{ email: '{{ email|escapejs }}', password: '', show2fa: {% if 'kod' in error|lower or 'dwuetap' in error|lower %}true{% else %}false{% endif %} }">
+  <span class="chip" style="letter-spacing:0.06em;">REKRUTACJA NA STUDIA</span>
+  <h2 style="margin:12px 0 4px; font-size:28px; color:var(--pk-text); font-weight:700;">Dobrze Cię widzieć</h2>
+  <p class="card-subtitle" style="margin-bottom:18px;">Zaloguj się, aby zarządzać zgłoszeniem lub pracą komisji rekrutacyjnej.</p>
+
+  {% if error %}
+    <div class="alert alert-error" role="alert">{{ error }}</div>
+  {% endif %}
+
+  <form method="post" action="/logowanie">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ next }}">
+    <div class="field">
+      <label for="id_email">Adres e-mail</label>
+      <input id="id_email" name="email" type="email" x-model="email" required autocomplete="username" placeholder="kandydat@example.com">
+    </div>
+    <div class="field">
+      <label for="id_password">Hasło</label>
+      <input id="id_password" name="password" type="password" x-model="password" required autocomplete="current-password">
+    </div>
+    <button type="button" class="auth-toggle-link" @click="show2fa = !show2fa" :aria-expanded="show2fa.toString()">
+      <span x-text="show2fa ? '▾ Ukryj pole kodu 2FA' : '▸ Używam weryfikacji dwuetapowej (2FA)'"></span>
+    </button>
+    <div class="field" x-show="show2fa" x-cloak>
+      <label for="id_code">Kod dwuetapowy (6 cyfr)</label>
+      <input id="id_code" name="code" type="text" maxlength="6" inputmode="numeric" autocomplete="one-time-code" placeholder="6 cyfr z aplikacji uwierzytelniającej">
+    </div>
+    <button type="submit" class="btn btn-block" style="margin-top:4px; margin-bottom:12px;">Zaloguj się →</button>
+  </form>
+
+  <div class="btn-row" style="margin-bottom:18px;">
+    <a class="btn btn-secondary" style="flex:1;" href="/rejestracja">Utwórz konto</a>
+    <a class="btn btn-secondary" style="flex:1;" href="/odzyskiwanie">Odzyskaj dostęp</a>
+  </div>
+
+  {% if demo_accounts %}
+    <form method="post" action="/logowanie" style="margin-bottom:14px;">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ next }}">
+      <div style="font-size:10.5px; font-weight:700; letter-spacing:0.08em; color:var(--pk-muted); text-transform:uppercase; margin-bottom:6px;">
+        Konta przykładowe (tryb demo)
+      </div>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <select name="demo_account" class="inline-input" style="flex:1;" aria-label="Wybierz konto przykładowe" required>
+          <option value="">Wybierz konto…</option>
+          {% for addr, label in demo_accounts %}
+            <option value="{{ addr }}">{{ label }}</option>
+          {% endfor %}
+        </select>
+        <button type="submit" class="btn btn-secondary btn-sm">Wejdź →</button>
+      </div>
+    </form>
+  {% endif %}
+
+  <div class="btn-row" style="margin-top:6px;">
+    <a class="btn btn-secondary" style="flex:1;" href="/odkryj">Poznaj Politechnikę bez logowania</a>
+    <button type="button" class="btn btn-secondary" @click="aboutOpen = true">© O aplikacji</button>
+  </div>
+</div>
+{% endblock %}

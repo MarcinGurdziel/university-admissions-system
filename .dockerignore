@@ -1,0 +1,17 @@
+.venv/
+.git/
+.idea/
+__pycache__/
+*.pyc
+*.pyo
+runtime/
+tmp/
+vendor/
+dist/
+build/
+*.zip
+*.log
+*.pem
+*.key
+desktop/
+tools/e2e-*

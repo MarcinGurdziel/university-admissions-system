@@ -1,0 +1,143 @@
+{% extends "web/base.html" %}
+{% load pk_icons %}
+{% block title %}Akademiki{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Akademiki</h1>
+    <p class="page-desc">Osiedle Studenckie Politechniki Krakowskiej w Czyżynach · {{ housing.dorms|length }} domy studenckie · {{ housing.capacity }} miejsc w tej edycji.</p>
+  </div>
+</div>
+
+<div class="card">
+  <div style="display:flex; justify-content:space-between; align-items:center; gap:20px; flex-wrap:wrap;">
+    <div style="flex:1; min-width:260px;">
+      <h2 class="card-title">Twój wniosek</h2>
+      <span class="chip {% if housing.request and housing.request.status == 'awarded' %}chip-teal{% elif housing.request %}chip-info{% else %}chip-muted{% endif %}" style="margin-bottom:8px;">
+        {% if housing.request %}{{ housing.request.label }}{% else %}Brak wniosku{% endif %}
+      </span>
+
+      {% if housing.request and housing.request.allocated %}
+        <p style="font-size:15px; font-weight:700; color:var(--pk-teal); margin:6px 0;">
+          Gratulacje! Twój akademik to {{ housing.request.allocated.code }} „{{ housing.request.allocated.name }}”.
+        </p>
+        <p class="card-subtitle" style="margin-bottom:0;">Skontaktuj się z administracją osiedla, aby sprawdzić termin, dokumenty do zakwaterowania i dane do wpłaty.</p>
+      {% elif not housing.published %}
+        <p class="card-subtitle" style="margin-bottom:8px;">Składanie wniosków do <strong>{{ ends_at_fmt }}</strong>. Wyniki pojawią się po zakończeniu wszystkich tur.</p>
+        {% if housing.my_distance is None %}
+          <a class="btn btn-secondary btn-sm" href="/profil">Ustal położenie adresu w profilu →</a>
+        {% else %}
+          <p style="font-size:13.5px; font-weight:700; color:var(--pk-navy); margin:4px 0;">
+            {{ my_distance_fmt }} w linii prostej od adresu zamieszkania do kampusu przy ul. Warszawskiej.
+          </p>
+          {% if housing.request and housing.request.status == 'pending' and housing.request.distance != housing.my_distance %}
+            <div class="alert alert-warn" style="margin-top:8px; margin-bottom:0;">We wniosku zapisana jest odległość {{ req_distance_fmt }}. Zapisz preferencję ponownie, aby użyć aktualnego adresu.</div>
+          {% endif %}
+        {% endif %}
+        {% if housing.block and housing.my_distance is not None %}
+          <div class="alert alert-warn" style="margin-top:8px; margin-bottom:0;">{{ housing.block }}</div>
+        {% endif %}
+      {% elif not housing.request %}
+        <p class="card-subtitle" style="margin-bottom:0;">W tej edycji zakończono rozpatrywanie wniosków.</p>
+      {% endif %}
+    </div>
+
+    <div class="card card-tight" style="margin:0; background:linear-gradient(135deg,#EAF2FA 0%,#EDF7F3 100%); border-color:#D7E8ED; display:flex; align-items:center; gap:16px;">
+      {% residence_illustration %}
+      <div>
+        <strong style="color:var(--pk-navy); font-size:15px; display:block;">Osiedle w Czyżynach</strong>
+        <div style="color:var(--pk-teal); font-weight:700; font-size:13px; margin-top:4px;">{{ housing.dorms|length }} domy studenckie</div>
+        <div class="field-hint">{{ housing.capacity }} miejsc w tej edycji</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+{{ housing.dorms|json_script:"dorms-data-json" }}
+
+<div class="grid-2" x-data="housingPicker('{{ selected_code|escapejs }}')" x-init="init()">
+  <div class="card" style="display:flex; flex-direction:column;">
+    <h2 class="card-title">Wybierz akademik</h2>
+    <p class="card-subtitle">Przy braku wolnego miejsca w wybranym domu system przydzieli miejsce w innym. Możesz kliknąć dom na liście albo bezpośrednio na mapie.</p>
+    <form method="post" action="/akademiki" style="display:flex; flex-direction:column; gap:10px; flex:1;">
+      {% csrf_token %}
+      <input type="hidden" name="preferred" :value="selected">
+      <div style="display:flex; flex-direction:column; gap:10px; flex:1;">
+        {% for d in housing.dorms %}
+          <button type="button" class="dorm-option"
+                  :class="{ active: selected === '{{ d.code }}' }"
+                  @click="choose('{{ d.code }}')">
+            {{ d.code }} · {{ d.name }} &nbsp;|&nbsp; {{ d.address }}
+          </button>
+        {% endfor %}
+      </div>
+
+      {% if not housing.published %}
+        <div style="display:flex; flex-direction:column; gap:8px; margin-top:8px;">
+          <button type="submit" name="op" value="apply" class="btn btn-block"
+                  :disabled="!selected || {{ housing.block|yesno:'true,false' }}">
+            {% if housing.request and housing.request.status == 'pending' %}Zapisz zmianę preferencji{% else %}Złóż wniosek o akademik{% endif %}
+          </button>
+          {% if housing.request and housing.request.status == 'pending' %}
+            <button type="submit" name="op" value="withdraw" class="btn btn-secondary btn-sm btn-block">Wycofaj wniosek</button>
+          {% endif %}
+        </div>
+      {% endif %}
+    </form>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">Osiedle w Czyżynach</h2>
+    <canvas id="czyzyny-map-canvas" class="map-canvas" aria-label="Mapa domów studenckich w Czyżynach"></canvas>
+    <div style="margin-top:12px;">
+      <template x-if="currentDorm">
+        <div>
+          <strong style="color:var(--pk-navy); font-size:14px;" x-text="`${currentDorm.code} „${currentDorm.name}” · ${currentDorm.seats} miejsc`"></strong>
+          <p class="card-subtitle" style="margin:4px 0 10px;" x-text="`${currentDorm.address} — ${currentDorm.description}`"></p>
+        </div>
+      </template>
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+        <div class="btn-row">
+          <a class="btn btn-secondary btn-sm" href="{{ links.map }}" target="_blank" rel="noopener noreferrer">{% nav_icon 'external' 14 %} Osiedle i mapa</a>
+          <a class="btn btn-secondary btn-sm" href="{{ links.fees }}" target="_blank" rel="noopener noreferrer">{% nav_icon 'external' 14 %} Cennik</a>
+        </div>
+        <span class="field-hint">
+          <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a> · ODbL
+        </span>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/web/js/maps.js"></script>
+<script>
+function housingPicker(initial) {
+  return {
+    dorms: [],
+    selected: initial || '',
+    mapApi: null,
+    get currentDorm() {
+      return this.dorms.find(d => d.code === this.selected) || this.dorms[0] || null;
+    },
+    async init() {
+      this.dorms = JSON.parse(document.getElementById('dorms-data-json').textContent);
+      if (!this.selected && this.dorms.length) {
+        this.selected = this.dorms[0].code;
+      }
+      const canvas = document.getElementById('czyzyny-map-canvas');
+      if (canvas && window.initCzyzynyMap) {
+        this.mapApi = await window.initCzyzynyMap(canvas, this.dorms, this.selected, (code) => {
+          this.selected = code;
+        });
+      }
+    },
+    choose(code) {
+      this.selected = code;
+      if (this.mapApi) this.mapApi.highlight(code);
+    }
+  };
+}
+</script>
+{% endblock %}

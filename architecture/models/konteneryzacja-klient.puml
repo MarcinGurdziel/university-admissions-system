@@ -1,0 +1,50 @@
+@startuml
+title Konteneryzacja dedykowana pod konkretnego klienta (docker-compose.tenant.yml)
+left to right direction
+skinparam shadowing false
+
+cloud "Internet / HTTPS Reverse Proxy" as INET
+
+node "Klient A: Politechnika Krakowska (TENANT_ID=pk, :8080)" as TA #EEF6FF {
+  component "pk-api-gateway:1.0.0" as GWA
+  component "pk-web-client:1.0.0" as CLA
+  component "pk-admissions-core:1.1.0" as CRA
+  component "pk-notification-audit:1.0.0" as AUA
+  queue "Kafka KRaft (pk)" as KFA
+  database "PG17 rekrutacja_pk" as DBA1
+  database "PG17 audit_pk" as DBA2
+  GWA --> CLA
+  GWA --> CRA
+  GWA --> AUA
+  CRA --> DBA1
+  CRA --> KFA
+  KFA --> AUA
+  AUA --> DBA2
+}
+
+node "Klient B: Uczelnia Partnerska (TENANT_ID=uczelnia_b, :8082)" as TB #EBF8F0 {
+  component "pk-api-gateway:1.0.0" as GWB
+  component "pk-web-client:1.0.0" as CLB
+  component "pk-admissions-core:1.2.0-custom" as CRB
+  component "pk-notification-audit:1.0.0" as AUB
+  queue "Kafka KRaft (uczelnia_b)" as KFB
+  database "PG17 rekrutacja_uczelnia_b" as DBB1
+  database "PG17 audit_uczelnia_b" as DBB2
+  GWB --> CLB
+  GWB --> CRB
+  GWB --> AUB
+  CRB --> DBB1
+  CRB --> KFB
+  KFB --> AUB
+  AUB --> DBB2
+}
+
+INET --> GWA : rekrutacja.pk.edu.pl
+INET --> GWB : rekrutacja.uczelnia-b.edu.pl
+
+note bottom
+  Każdy klient otrzymuje w pełni odizolowany stos kontenerów (własne sieci wewnętrzne,
+  własne bazy danych RODO, własne wolumeny plików i niezależną wersję obrazu).
+  Uruchomienie nowego klienta: python tools/provision_tenant.py --tenant <id> --port <port>
+end note
+@enduml

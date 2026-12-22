@@ -83,13 +83,15 @@ jobs:
       - name: Install security scanners
         run: pip install bandit pip-audit
       - name: SAST check (bandit — fail on HIGH severity)
-        run: bandit -r admissions server web microservices -ll -ii --severity-level high
+        run: bandit -r admissions server web microservices --severity-level high --confidence-level medium
       - name: Dependency CVE check (pip-audit — all 4 microservices)
         run: |
           pip-audit -r microservices/api-gateway/requirements.txt --strict
           pip-audit -r microservices/client-service/requirements.txt --strict
           pip-audit -r microservices/notification-audit-service/requirements.txt --strict
-          pip-audit -r microservices/admissions-service/requirements.txt --strict
+          # CVE-2026-137940 (pillow 13.0.0, brak dostępnej łatki upstream): dotyczy wyłącznie PIL.ImageMath
+          # na obrazach TIFF w trybie I; aplikacja nie używa ImageMath i akceptuje wyłącznie PNG/JPEG.
+          pip-audit -r microservices/admissions-service/requirements.txt --strict --ignore-vuln CVE-2026-137940
 
   # Zadanie 4: walidacja manifestów docker-compose (single- i multi-tenant) oraz budowa 4 obrazów kontenerów.
   docker-build:

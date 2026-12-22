@@ -47,17 +47,17 @@
                 {% if v.open %}
                   <span class="round-pill" title="Zapisy otwarte">
                     <span class="round-pill-dot" aria-hidden="true"></span>
-                    Tura {{ v.round }} · do {{ v.application_end_fmt }}
+                    <span class="pk-marquee-box">Tura {{ v.round }} · do {{ v.application_end_fmt }}</span>
                   </span>
                 {% elif v.state == 'canceled' %}
                   <span class="round-pill round-pill--danger">
                     <span class="round-pill-dot" aria-hidden="true"></span>
-                    Nie uruchomiono
+                    <span class="pk-marquee-box">Nie uruchomiono</span>
                   </span>
                 {% else %}
                   <span class="round-pill round-pill--closed">
                     <span class="round-pill-dot" aria-hidden="true"></span>
-                    {{ v.block_reason|default:"Zapisy zamknięte" }}
+                    <span class="pk-marquee-box">{{ v.block_reason|default:"Zapisy zamknięte" }}</span>
                   </span>
                 {% endif %}
               </div>

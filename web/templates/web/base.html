@@ -231,6 +231,107 @@
     delete el.dataset.syncNewUnread;
     delete el.dataset.syncChanged;
   });
+
+  /* Automatyczne powolne przewijanie w lewo dla napisów przekraczających szerokość swojego kontenera */
+  (() => {
+    const SELECTOR = '.pk-marquee-box, .chip:not(.chip-wrap), .doc-row-name';
+    const GAP_PX = 40;
+    const SPEED_PX_PER_SEC = 34;
+    const observed = new WeakSet();
+    let resizeTimer = null;
+
+    function updateElement(el) {
+      if (!el || !el.isConnected) return;
+      if (el.hasAttribute('x-text')) return;
+      const boxWidth = el.clientWidth;
+      if (boxWidth <= 0) return;
+
+      const isActive = el.classList.contains('pk-marquee-active');
+      if (!isActive && el.children.length > 0) return;
+
+      let text = el.dataset.marqueeText;
+      if (text === undefined) {
+        text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+        if (!text) return;
+        el.dataset.marqueeText = text;
+      }
+
+      const cs = window.getComputedStyle(el);
+      const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+      const availWidth = Math.max(0, boxWidth - padX);
+
+      let overflows = false;
+      let contentWidth = 0;
+      if (isActive) {
+        const firstCopy = el.querySelector('.pk-marquee-copy');
+        contentWidth = firstCopy ? firstCopy.getBoundingClientRect().width : el.scrollWidth;
+        overflows = contentWidth > availWidth + 2;
+      } else {
+        overflows = el.scrollWidth > boxWidth + 2;
+      }
+
+      if (overflows) {
+        if (!el.getAttribute('title')) el.setAttribute('title', text);
+        if (!isActive) {
+          el.textContent = '';
+          const track = document.createElement('span');
+          track.className = 'pk-marquee-track';
+          const c1 = document.createElement('span');
+          c1.className = 'pk-marquee-copy';
+          c1.textContent = text;
+          const c2 = document.createElement('span');
+          c2.className = 'pk-marquee-copy pk-marquee-copy--dup';
+          c2.setAttribute('aria-hidden', 'true');
+          c2.textContent = text;
+          track.appendChild(c1);
+          track.appendChild(c2);
+          el.appendChild(track);
+          el.classList.add('pk-marquee-active');
+          contentWidth = c1.getBoundingClientRect().width;
+        }
+        const shift = Math.ceil(contentWidth + GAP_PX);
+        const dur = Math.max(8, Math.round((shift / SPEED_PX_PER_SEC) * 10) / 10);
+        el.style.setProperty('--pk-marquee-shift', shift + 'px');
+        el.style.setProperty('--pk-marquee-dur', dur + 's');
+      } else if (isActive) {
+        el.classList.remove('pk-marquee-active');
+        el.style.removeProperty('--pk-marquee-shift');
+        el.style.removeProperty('--pk-marquee-dur');
+        el.textContent = text;
+      }
+    }
+
+    const ro = typeof ResizeObserver === 'function'
+      ? new ResizeObserver((entries) => {
+          for (const entry of entries) updateElement(entry.target);
+        })
+      : null;
+
+    function scan(root) {
+      const scope = root && root.querySelectorAll ? root : document;
+      scope.querySelectorAll(SELECTOR).forEach((el) => {
+        if (ro && !observed.has(el)) {
+          observed.add(el);
+          ro.observe(el);
+        }
+        updateElement(el);
+      });
+    }
+
+    window.pkRefreshMarquees = scan;
+    document.addEventListener('DOMContentLoaded', () => scan(document));
+    window.addEventListener('load', () => scan(document));
+    window.addEventListener('resize', () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => scan(document), 120);
+    });
+    document.addEventListener('htmx:afterSettle', (evt) => {
+      scan((evt.detail && evt.detail.target) || document);
+    });
+    document.addEventListener('click', () => {
+      requestAnimationFrame(() => scan(document));
+    });
+  })();
   </script>
   {% block scripts %}{% endblock %}
 </body>

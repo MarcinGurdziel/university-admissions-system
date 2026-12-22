@@ -228,6 +228,7 @@ body.htmx-request .htmx-progress { opacity: 1; }
 /* Etykiety statusów / chipy (zgodne z WCAG AA) */
 .chip {
   display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px;
+  max-width: 100%; min-width: 0; overflow: hidden;
   border-radius: 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.01em;
   background: #EAF1FA; color: var(--pk-royal); white-space: nowrap;
 }
@@ -355,11 +356,12 @@ tbody tr:hover { background: #E8F1FD; }
   display: flex; flex-direction: column; gap: 12px;
 }
 .prog-meta-row {
-  font-size: 12.5px; color: var(--pk-muted);
+  font-size: 12.5px; color: var(--pk-muted); min-width: 0;
   display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px 12px;
 }
 .round-pill {
   display: inline-flex; align-items: center; gap: 6px;
+  max-width: 100%; min-width: 0; overflow: hidden;
   padding: 3px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
   background: #F4F7FC; border: 1px solid #DCE5F2; color: var(--pk-navy);
   white-space: nowrap; font-variant-numeric: tabular-nums;
@@ -657,5 +659,48 @@ tbody tr:hover { background: #E8F1FD; }
 
 @media (max-width: 480px) {
   .user-menu-name { display: none; }
+}
+
+/* Automatyczne powolne przewijanie w lewo dla napisów, które nie mieszczą się w swojej ramce */
+.pk-marquee-box {
+  display: inline-block;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+.pk-marquee-active {
+  overflow: hidden !important;
+  text-overflow: clip !important;
+  -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 18px), transparent 100%);
+  mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 18px), transparent 100%);
+}
+.pk-marquee-track {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 40px;
+  width: max-content;
+  will-change: transform;
+  animation: pkMarqueeScroll var(--pk-marquee-dur, 12s) linear infinite;
+}
+.pk-marquee-active:hover .pk-marquee-track,
+.pk-marquee-active:focus-within .pk-marquee-track {
+  animation-play-state: paused;
+}
+.pk-marquee-copy {
+  display: inline-block;
+  white-space: nowrap;
+}
+@keyframes pkMarqueeScroll {
+  0%, 10% { transform: translate3d(0, 0, 0); }
+  100% { transform: translate3d(calc(-1 * var(--pk-marquee-shift, 50%)), 0, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pk-marquee-active { -webkit-mask-image: none; mask-image: none; text-overflow: ellipsis !important; }
+  .pk-marquee-track { animation: none !important; }
+  .pk-marquee-copy--dup { display: none; }
 }
 .pk-toast-close:hover { color: var(--pk-navy); }

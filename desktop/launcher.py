@@ -1,6 +1,6 @@
 """Okna wyboru trybu pracy aplikacji desktopowej oraz łączenia z serwerem zespołu (LAN / HTTPS)."""
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QDialog
+from PySide6.QtWidgets import QApplication, QDialog
 from .client import asynchronously
 from .widgets import box, label, button, combo, field, MUTED
 from .visuals import FacultyRibbon
@@ -16,6 +16,8 @@ class TeamConnectionDialog(QDialog):
         self.profile = None
         self.busy = False
         self.setWindowTitle('Połącz z serwerem Rekrutacji PK')
+        if not QApplication.windowIcon().isNull():
+            self.setWindowIcon(QApplication.windowIcon())
         self.setMinimumWidth(560)
         layout = box(self, margins=26, spacing=12)
         layout.addWidget(label('Połącz z serwerem PK', 24, bold=True))
@@ -129,6 +131,8 @@ def choose_mode():
     """Wyświetla okno startowe wyboru trybu uruchomienia: lokalny, serwer dla zespołu lub klient sieciowy."""
     dialog = QDialog()
     dialog.setWindowTitle('Rekrutacja PK • sposób uruchomienia')
+    if not QApplication.windowIcon().isNull():
+        dialog.setWindowIcon(QApplication.windowIcon())
     dialog.setMinimumWidth(620)
     layout = box(dialog, margins=30, spacing=16)
     layout.addWidget(label('Jak dziś pracujesz?', 28, bold=True))

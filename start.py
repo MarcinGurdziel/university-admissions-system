@@ -133,6 +133,13 @@ def main():
             stop_database()
         return
     # Tryb aplikacji desktopowej PySide6 z blokadą pojedynczej instancji (QLockFile).
+    # Ustawienie własnego AppUserModelID przed utworzeniem QApplication wymusza ikonę PK na pasku zadań Windows zamiast ikony Pythona.
+    if sys.platform == 'win32':
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('pl.edu.pk.rekrutacja.desktop.1')
+        except Exception:
+            pass
     from PySide6.QtWidgets import QApplication, QDialog, QVBoxLayout, QMessageBox
     from PySide6.QtCore import QLockFile, QTimer
     from PySide6.QtGui import QIcon
@@ -142,6 +149,10 @@ def main():
     app = QApplication(sys.argv)
     app.setApplicationName('Rekrutacja PK')
     app.setOrganizationName('Rekrutacja PK')
+    app_icon = QIcon(str(ROOT / 'assets' / 'pk.ico'))
+    if app_icon.isNull() and (ROOT / 'assets' / 'pk.png').is_file():
+        app_icon = QIcon(str(ROOT / 'assets' / 'pk.png'))
+    app.setWindowIcon(app_icon)
     app.setStyle('Fusion')
     app.setStyleSheet(STYLE)
     from desktop.launcher import choose_mode
@@ -162,7 +173,7 @@ def main():
     cfg = config()
     loading = QDialog()
     loading.setWindowTitle('Rekrutacja PK')
-    loading.setWindowIcon(QIcon(str(ROOT / 'assets' / 'pk.ico')))
+    loading.setWindowIcon(app_icon)
     loading.setFixedSize(540, 240)
     layout = QVBoxLayout(loading)
     layout.setContentsMargins(36, 30, 36, 30)

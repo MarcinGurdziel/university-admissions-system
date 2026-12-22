@@ -59,12 +59,12 @@
       {% if offer.open %}
         <span class="round-pill">
           <span class="round-pill-dot" aria-hidden="true"></span>
-          Tura {{ offer.round }} otwarta · do {{ offer.application_end_fmt }}
+          <span class="pk-marquee-box">Tura {{ offer.round }} otwarta · do {{ offer.application_end_fmt }}</span>
         </span>
       {% else %}
         <span class="round-pill round-pill--closed">
           <span class="round-pill-dot" aria-hidden="true"></span>
-          {{ offer.block_reason|default:"Zapisy zamknięte" }}
+          <span class="pk-marquee-box">{{ offer.block_reason|default:"Zapisy zamknięte" }}</span>
         </span>
       {% endif %}
     </p>

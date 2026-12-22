@@ -34,7 +34,7 @@
             </td>
             <td>
               <strong>{{ a.name }}</strong>
-              <div class="field-hint">{{ a.degree }} · {{ a.mode }} · tura {{ a.round }}</div>
+              <div class="field-hint">{% if a.degree == 'PG' %}Studia podyplomowe{% else %}{{ a.degree }} stopień{% endif %} · {{ a.mode }} · tura {{ a.round }}</div>
             </td>
             <td><span class="chip chip-{{ a.tone }}">{{ a.status_label }}</span></td>
             <td class="cell-nowrap"><a class="btn btn-secondary btn-xs" href="/komisja/weryfikacja/{{ a.id }}">Otwórz →</a></td>

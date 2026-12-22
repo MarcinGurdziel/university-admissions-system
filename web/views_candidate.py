@@ -285,8 +285,8 @@ def application_detail_view(request, app_id):
                     })
                     msg = 'Zapisano szkic zgłoszenia.'
                 elif op == 'submit':
-                    # Blokujemy wiersz zgłoszenia przed sprawdzeniem statusu, aby uniknąć wyścigu TOCTOU przy równoczesnym kliknięciu (F06 / N08).
-                    locked_app = Application.objects.select_for_update().get(pk=app_id, candidate=user)
+                    # Blokujemy z zachowaniem kanonicznej kolejności Campaign -> Offer -> Application, aby wykluczyć TOCTOU i deadlock (F06 / N08).
+                    locked_app = services.locked_application(app_id, user)
                     if locked_app.status in ('draft', 'correction'):
                         services.save_draft(user, app_id, {
                             'portfolio_url': request.POST.get('portfolio_url', '').strip(),

@@ -9,7 +9,7 @@
         <tr>
           <td>
             <strong>{{ o.name }}</strong>
-            <div class="field-hint">{{ o.degree }} · {{ o.mode_label }}{% if o.round %} · tura {{ o.round }}{% endif %}</div>
+            <div class="field-hint">{% if o.degree == 'PG' %}Studia podyplomowe{% else %}{{ o.degree }} stopień{% endif %} · {{ o.mode_label }}{% if o.round %} · tura {{ o.round }}{% endif %}</div>
           </td>
           <td class="cell-nowrap"><span class="chip" style="background:{{ o.color }}18; color:{{ o.color }};">{{ o.faculty }}</span></td>
           <td class="num"><strong>{{ o.total_apps }}</strong></td>

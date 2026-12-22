@@ -99,7 +99,7 @@ def login(request):
     user = authenticate(username=email, password=request.data.get('password', ''))
     if not user:
         raise ValidationError('Niepoprawny adres e-mail lub hasło.')
-    if request.data.get('desktop_admin_only') and user.role != 'admin':
+    if (request.data.get('desktop_admin_only') or request.data.get('client') == 'desktop') and user.role != 'admin':
         raise ValidationError(
             'Aplikacja desktopowa jest przeznaczona wyłącznie dla administratorów. '
             'Kandydaci i komisja rekrutacyjna logują się w portalu webowym w przeglądarce.'
@@ -400,7 +400,7 @@ def workspace(request):
                               Prefetch('ranking_entries', latest_rankings, to_attr='latest_rankings')))
     if user.role == 'candidate':
         apps = apps.filter(candidate=user)
-    else:
+    elif user.role == 'commission':
         apps = apps.exclude(status='draft')
     apps = list(apps.order_by('-created_at', '-id'))
     is_candidate = user.role == 'candidate'
@@ -1211,6 +1211,8 @@ def history(request, application_id):
     app = Application.objects.get(pk=application_id)
     if request.user.role == 'candidate' and app.candidate_id != request.user.id:
         raise PermissionDenied('To zgłoszenie nie należy do Ciebie.')
+    if request.user.role != 'candidate' and app.status == 'draft':
+        raise PermissionDenied('Nieprzesłany szkic zgłoszenia jest prywatny dla kandydata.')
     return Response([{'round': e.publication.round.number, 'version': e.publication.version,
                       'reason': e.publication.reason, 'rank': e.rank,
                       'published_at': e.publication.published_at, 'decision': e.decision,

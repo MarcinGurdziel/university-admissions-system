@@ -1,6 +1,12 @@
 {% extends "web/base.html" %}
 {% block title %}Harmonogram{% endblock %}
 {% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Harmonogram rekrutacji</h1>
+    <p class="page-desc">Terminy zapisów, publikacji wyników i potwierdzania miejsc we wszystkich turach rekrutacji.</p>
+  </div>
+</div>
 {% for g in groups %}
   <section class="card card-timeline">
     <h2 style="margin:0 0 20px; font-size:22px; font-weight:700; color:{{ g.color }};">{{ g.label }}</h2>

@@ -211,7 +211,7 @@
     </div>
 
     <div class="card">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
         <h2 class="card-title" style="margin:0;">Wyniki matury i kwalifikacje (I stopień)</h2>
         <button type="button" class="btn btn-secondary btn-sm" @click="addExam()" :disabled="exams.length >= 15 || !nextUnusedCombo()">+ Dodaj wynik</button>
       </div>

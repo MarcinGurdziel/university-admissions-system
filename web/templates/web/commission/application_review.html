@@ -75,9 +75,38 @@
     {% endif %}
 
     {% if app.preview %}
-      <div class="card card-tight" style="background:#F5F9FF; margin-top:12px; margin-bottom:0;">
-        <div style="font-size:12px; font-weight:700; color:var(--pk-muted); margin-bottom:4px;">Punktacja kandydata (ze złożonej migawki danych)</div>
-        <div style="font-size:15px; font-weight:700; color:var(--pk-navy);">{{ app.preview.formula|default:"Wg reguł oferty" }}</div>
+      <div class="card card-tight" style="background:#F5F9FF; border-color:#D6E4F4; margin-top:12px; margin-bottom:0;">
+        <div class="btn-row" style="justify-content:space-between; margin-bottom:4px;">
+          <span class="field-hint">Punktacja kandydata (ze złożonej migawki danych)</span>
+          {% if app.preview.policy %}<span class="chip chip-muted">{{ app.preview.policy }}</span>{% endif %}
+        </div>
+        <div style="font-size:19px; font-weight:800; color:var(--pk-navy);">
+          {% if app.degree == 'II' and app.preview.score %}Średnia {{ app.preview.score }}{% elif app.preview.score %}{{ app.preview.score }} pkt{% else %}Kolejność kompletnych zgłoszeń{% endif %}
+        </div>
+        {% if app.preview.formula %}
+          <div class="field-hint" style="margin-top:3px;">Wzór: <code>{{ app.preview.formula }}</code></div>
+        {% endif %}
+        {% if app.degree == 'I' and app.preview.M %}
+          <div class="score-grid">
+            <div class="score-pill"><span>M (matematyka podst.)</span><strong>{{ app.preview.M }}</strong></div>
+            <div class="score-pill"><span>P1 ({{ app.input.P1_source|default:"przedmiot 1" }})</span><strong>{{ app.preview.P1 }}</strong></div>
+            <div class="score-pill">
+              <span>P2 ({{ app.input.P2_source|default:"przedmiot 2" }})</span>
+              <strong>{{ app.preview.P2 }}{% if app.preview.P2_before_portfolio and app.preview.P2 != app.preview.P2_before_portfolio %} <small style="font-weight:500; color:var(--pk-teal);">(portfolio: {{ app.preview.P2_before_portfolio }} → 100)</small>{% endif %}</strong>
+            </div>
+            <div class="score-pill"><span>Premia D</span><strong>{{ app.preview.D|default:"0" }}</strong></div>
+          </div>
+        {% elif app.degree == 'II' %}
+          <div class="score-grid">
+            <div class="score-pill"><span>Średnia I stopnia</span><strong>{{ app.preview.average|default:"—" }}</strong></div>
+            <div class="score-pill"><span>Tytuł dyplomu</span><strong>{{ app.input.diploma|default:"—" }}</strong></div>
+          </div>
+        {% elif app.degree == 'PG' %}
+          <div class="score-grid">
+            <div class="score-pill"><span>Tytuł dyplomu</span><strong>{{ app.input.diploma|default:"—" }}</strong></div>
+            <div class="score-pill"><span>Czas złożenia</span><strong>{{ app.submitted_fmt }}</strong></div>
+          </div>
+        {% endif %}
       </div>
     {% endif %}
   </div>

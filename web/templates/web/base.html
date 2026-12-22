@@ -234,7 +234,7 @@
 
   /* Automatyczne powolne przewijanie w lewo dla napisów przekraczających szerokość swojego kontenera */
   (() => {
-    const SELECTOR = '.pk-marquee-box, .chip:not(.chip-wrap), .doc-row-name';
+    const SELECTOR = '.pk-marquee-box, .doc-row-name';
     const GAP_PX = 40;
     const SPEED_PX_PER_SEC = 34;
     const observed = new WeakSet();
@@ -327,9 +327,6 @@
     });
     document.addEventListener('htmx:afterSettle', (evt) => {
       scan((evt.detail && evt.detail.target) || document);
-    });
-    document.addEventListener('click', () => {
-      requestAnimationFrame(() => scan(document));
     });
   })();
   </script>

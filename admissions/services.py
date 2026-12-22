@@ -643,6 +643,8 @@ def batch_operation(user, operation, identifiers, data, preview=False):
                         message = f'{publication.qualified_count} zakwalifikowanych, wersja {publication.version}'
                     else:
                         app = locked_application(ident, user, staff=True)
+                        if app.status == 'draft':
+                            raise ValidationError('Nieprzesłany szkic zgłoszenia nie podlega operacjom zbiorczym.')
                         subject = f'{app.candidate.get_full_name()} · {app.offer.program.name} · {app.offer.get_mode_display()}'
                         if operation == 'verify':
                             if app.status != 'submitted':

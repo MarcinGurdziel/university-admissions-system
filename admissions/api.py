@@ -18,14 +18,14 @@ from django.db.models import Q, Max, Count, Prefetch
 from django.http import FileResponse, Http404, HttpResponse
 from django.utils.dateparse import parse_datetime
 from django.utils import timezone
-from rest_framework.decorators import api_view, permission_classes, throttle_classes
+from rest_framework.decorators import api_view, authentication_classes, permission_classes, throttle_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.exceptions import ValidationError, PermissionDenied
 from rest_framework.views import exception_handler as drf_handler
 from . import content, editorial, housing, offers as catalogue, profiles, services
 from .auth import LoginThrottle, issue_session
-from .domain import RuleError, number
+from .domain import RuleError, number, valid_higher_diploma_title
 from .identity import demo_pesel
 from .models import *
 from .policies import BONUS_CATALOG, STATUS_HELP, OATH_TEXT
@@ -51,6 +51,7 @@ def user_data(user):
 
 
 @api_view(['GET'])
+@authentication_classes([])
 @permission_classes([AllowAny])
 def health(request):
     campaign = services.current_campaign()
@@ -88,6 +89,7 @@ def check_totp(user, code):
 
 
 @api_view(['POST'])
+@authentication_classes([])
 @permission_classes([AllowAny])
 @throttle_classes([LoginThrottle])
 @transaction.atomic
@@ -108,6 +110,7 @@ def login(request):
 
 
 @api_view(['POST'])
+@authentication_classes([])
 @permission_classes([AllowAny])
 @throttle_classes([LoginThrottle])
 @transaction.atomic
@@ -133,6 +136,7 @@ def register(request):
 
 
 @api_view(['POST'])
+@authentication_classes([])
 @permission_classes([AllowAny])
 @throttle_classes([LoginThrottle])
 @transaction.atomic
@@ -199,6 +203,7 @@ def offer_data(offer, application_counts, published, stories=None):
 
 
 @api_view(['GET'])
+@authentication_classes([])
 @permission_classes([AllowAny])
 def lecturers(request):
     from .academic_staff import catalog
@@ -206,6 +211,7 @@ def lecturers(request):
 
 
 @api_view(['GET'])
+@authentication_classes([])
 @permission_classes([AllowAny])
 def editorial_content(request):
     return Response(editorial.all_editorial())
@@ -221,6 +227,7 @@ def upload_editorial_media(request):
 
 
 @api_view(['GET'])
+@authentication_classes([])
 @permission_classes([AllowAny])
 def serve_editorial_media(request, filename):
     target = editorial.media_path(filename)
@@ -354,12 +361,14 @@ def thresholds_rows_for_campaign(campaign, *, degree='', mode=''):
 
 
 @api_view(['GET'])
+@authentication_classes([])
 @permission_classes([AllowAny])
 def catalog(request):
     return Response(catalog_rows_for_campaign(requested_campaign(request)))
 
 
 @api_view(['GET'])
+@authentication_classes([])
 @permission_classes([AllowAny])
 def thresholds(request):
     return Response(thresholds_rows_for_campaign(requested_campaign(request)))
@@ -391,6 +400,8 @@ def workspace(request):
                               Prefetch('ranking_entries', latest_rankings, to_attr='latest_rankings')))
     if user.role == 'candidate':
         apps = apps.filter(candidate=user)
+    else:
+        apps = apps.exclude(status='draft')
     apps = list(apps.order_by('-created_at', '-id'))
     is_candidate = user.role == 'candidate'
     photo_users = {app.candidate_id for app in apps} | ({user.id} if is_candidate else set())
@@ -556,7 +567,8 @@ def action(request):
         if not isinstance(correction, dict) or type(correction.get('application_id')) is not int:
             raise ValidationError('Korekta musi wskazywać zgłoszenie.')
     if name == 'logout':
-        request.auth.delete()
+        if request.auth is not None:
+            request.auth.delete()
     elif name in ('profile', 'profile_locate'):
         if user.role != 'candidate':
             raise PermissionDenied('Dane rekrutacyjne są dostępne na koncie kandydata.')
@@ -578,6 +590,8 @@ def action(request):
         if len(diploma) > 120:
             raise ValidationError('Tytuł może mieć do 120 znaków.')
         if diploma:
+            if not valid_higher_diploma_title(diploma):
+                raise ValidationError('Podaj tytuł ukończenia studiów co najmniej I stopnia (np. inżynier, licencjat, magister).')
             Diploma.objects.update_or_create(user=user, defaults={'title': diploma})
         else:
             Diploma.objects.filter(user=user).delete()
@@ -592,6 +606,7 @@ def action(request):
         allowed_subjects = set(AllowedSubject.objects.values_list('subject', flat=True)) | {'matematyka'}
         allowed_professions = set(AllowedProfession.objects.values_list('name', flat=True))
         user.exam_results.all().delete()
+        seen_exams = set()
         for exam in exams:
             if not isinstance(exam, dict):
                 raise ValidationError('Wynik egzaminu musi zawierać przedmiot, poziom i wartość.')
@@ -600,6 +615,9 @@ def action(request):
                 raise ValidationError('Niepoprawny przedmiot lub kwalifikacja.')
             if level == 'basic' and subject != 'matematyka':
                 raise ValidationError('Wskaźnik uwzględnia poziom podstawowy tylko z matematyki.')
+            if (level, subject) in seen_exams:
+                raise ValidationError(f'Wynik dla przedmiotu „{subject}” na tym poziomie został już wprowadzony.')
+            seen_exams.add((level, subject))
             ExamResult.objects.create(user=user, level=level, subject=subject, value=number(exam.get('value')))
         services.audit(user, 'profile.updated', user.id)
         if coordinates is not None:
@@ -908,10 +926,11 @@ def action(request):
         return Response({'secret': user.totp_pending, 'uri': pyotp.TOTP(user.totp_pending).provisioning_uri(user.email, issuer_name='Rekrutacja PK – projekt')})
     elif name == 'totp_enable':
         user = User.objects.select_for_update().get(pk=user.pk)
-        if not user.totp_pending or not pyotp.TOTP(user.totp_pending).verify(str(data.get('code', ''))):
+        if not user.totp_pending or not pyotp.TOTP(user.totp_pending).verify(str(data.get('code', '')), valid_window=0):
             raise ValidationError('Niepoprawny kod. Najpierw dodaj klucz do aplikacji uwierzytelniającej.')
         recovery = secrets.token_hex(16)
         user.totp_secret, user.totp_pending = user.totp_pending, ''
+        user.totp_last_step = int(time.time()) // 30
         user.recovery_hash = make_password(recovery)
         user.save()
         services.audit(user, 'account.totp_enabled', user.id)
@@ -920,12 +939,16 @@ def action(request):
         user = User.objects.select_for_update().get(pk=user.pk)
         if not user.check_password(str(data.get('password', ''))):
             raise ValidationError('Podaj poprawne hasło do konta.')
-        if not user.totp_secret or not pyotp.TOTP(user.totp_secret).verify(str(data.get('code', '')), valid_window=0):
-            raise ValidationError('Podaj aktualny kod z aplikacji Authenticator.')
+        if not user.totp_secret:
+            raise ValidationError('Weryfikacja dwuetapowa nie jest włączona.')
+        check_totp(user, str(data.get('code', '')))
         user.totp_secret = user.totp_pending = ''
         user.totp_last_step = 0
         user.save(update_fields=['totp_secret', 'totp_pending', 'totp_last_step'])
-        Session.objects.filter(user=user).exclude(pk=request.auth.pk).delete()
+        sessions = Session.objects.filter(user=user)
+        if getattr(request.auth, 'pk', None) is not None:
+            sessions = sessions.exclude(pk=request.auth.pk)
+        sessions.delete()
         services.audit(user, 'account.totp_disabled', user.id)
     else:
         raise ValidationError('Nieznana operacja.')
@@ -945,8 +968,8 @@ def _private_attachment(stream, filename):
     return response
 
 
-def validate_upload(file, kind):
-    """Sprawdza rozmiar (do 10 MB), sygnaturę i strukturę pliku PDF/PNG/JPG oraz oblicza jego sumę SHA-256."""
+def sanitize_upload(file, kind):
+    """Sprawdza rozmiar (do 10 MB), sygnaturę PDF/PNG/JPG, usuwa metadane EXIF obrazów przez Pillow (N03) i zwraca `(plik, sha256)`."""
     if file is None:
         raise ValidationError('Wybierz plik do przesłania.')
     if file.size > 10 * 1024 * 1024:
@@ -955,6 +978,7 @@ def validate_upload(file, kind):
     content = file.read()
     if kind == 'photo' and ext not in ['.png', '.jpg', '.jpeg']:
         raise ValidationError('Zdjęcie powinno być plikiem PNG lub JPG.')
+    clean_name = clean_filename(file.name)
     try:
         if ext == '.pdf':
             from pypdf import PdfReader
@@ -963,24 +987,51 @@ def validate_upload(file, kind):
             pdf = PdfReader(io.BytesIO(content))
             if pdf.is_encrypted or not 1 <= len(pdf.pages) <= 100:
                 raise ValueError()
+            out_bytes = content
+            mime = 'application/pdf'
         elif ext in ['.png', '.jpg', '.jpeg']:
-            from PIL import Image
+            from PIL import Image, ImageOps
+            expected_fmt = 'PNG' if ext == '.png' else 'JPEG'
+            with Image.open(io.BytesIO(content)) as probe:
+                if probe.format != expected_fmt:
+                    raise ValueError()
+                if probe.width * probe.height > 25000000:
+                    raise ValueError()
+                if kind == 'photo' and (probe.width < 200 or probe.height < 200):
+                    raise ValueError()
+                probe.verify()
+            # Ponowne kodowanie obrazu przez Pillow usuwa metadane EXIF/GPS i koryguje orientację zdjęcia z telefonu.
             with Image.open(io.BytesIO(content)) as img:
-                if img.format != ('PNG' if ext == '.png' else 'JPEG'):
-                    raise ValueError()
-                if img.width * img.height > 25000000:
-                    raise ValueError()
-                if kind == 'photo' and (img.width < 200 or img.height < 200):
-                    raise ValueError()
-                img.verify()
+                img = ImageOps.exif_transpose(img)
+                buf = io.BytesIO()
+                if expected_fmt == 'PNG':
+                    if img.mode not in ('RGB', 'RGBA', 'L', 'LA'):
+                        img = img.convert('RGBA')
+                    img.save(buf, format='PNG', optimize=True)
+                    mime = 'image/png'
+                else:
+                    if img.mode != 'RGB':
+                        img = img.convert('RGB')
+                    img.save(buf, format='JPEG', quality=90, optimize=True)
+                    mime = 'image/jpeg'
+                out_bytes = buf.getvalue()
+            if len(out_bytes) > 10 * 1024 * 1024:
+                raise ValueError()
         else:
             raise ValueError()
     except Exception:
         if kind == 'photo':
             raise ValidationError('Zdjęcie musi mieć format PNG lub JPG, co najmniej 200 × 200 px i najwyżej 25 mln pikseli.')
         raise ValidationError('Dozwolony jest poprawny PDF (1–100 stron, bez hasła), PNG lub JPG do 25 mln pikseli.')
-    file.seek(0)
-    return hashlib.sha256(content).hexdigest()
+    from django.core.files.uploadedfile import SimpleUploadedFile
+    cleaned = SimpleUploadedFile(clean_name, out_bytes, content_type=mime)
+    return cleaned, hashlib.sha256(out_bytes).hexdigest()
+
+
+def validate_upload(file, kind):
+    """Waliduje plik i zwraca jego skrót SHA-256 po oczyszczeniu metadanych EXIF."""
+    _, digest = sanitize_upload(file, kind)
+    return digest
 
 
 @transaction.atomic
@@ -988,7 +1039,7 @@ def save_profile_photo_upload(user, file):
     """Współdzielone transakcyjne przesyłanie zdjęcia profilowego kandydata (API i portal webowy)."""
     if user.role != 'candidate':
         raise PermissionDenied('Zdjęcie może dodać właściciel profilu kandydata.')
-    digest = validate_upload(file, 'photo')
+    cleaned_file, digest = sanitize_upload(file, 'photo')
     # Ta sama kolejność blokad co w weryfikacji i kopii zapasowej; blokada użytkownika chroni też między edycjami.
     campaign = services.current_campaign()
     if campaign:
@@ -997,7 +1048,7 @@ def save_profile_photo_upload(user, file):
     previous = services.current_photo(user.id)
     if previous and previous.sha256 == digest:
         return previous
-    photo = ProfilePhoto.objects.create(user=user, file=file, original_name=clean_filename(file.name),
+    photo = ProfilePhoto.objects.create(user=user, file=cleaned_file, original_name=cleaned_file.name,
                                         sha256=digest, version=previous.version + 1 if previous else 1)
     services.audit(user, 'profile.photo_uploaded', user.id, version=photo.version)
     return photo
@@ -1032,7 +1083,7 @@ def save_profile_document_upload(user, kind, file):
         raise PermissionDenied('Dokumenty dodaje właściciel profilu.')
     if kind not in ProfileDocument.Kind.values:
         raise ValidationError('Wybierz typ dokumentu.')
-    digest = validate_upload(file, kind)
+    cleaned_file, digest = sanitize_upload(file, kind)
     campaign = services.current_campaign()
     if campaign:
         Campaign.objects.select_for_update().get(pk=campaign.id)
@@ -1041,7 +1092,7 @@ def save_profile_document_upload(user, kind, file):
     if previous and previous.sha256 == digest:
         return previous
     doc = ProfileDocument.objects.create(user=user, kind=kind, version=previous.version + 1 if previous else 1,
-                                         file=file, original_name=clean_filename(file.name), sha256=digest)
+                                         file=cleaned_file, original_name=cleaned_file.name, sha256=digest)
     services.audit(user, 'profile.document_uploaded', user.id, kind=kind, version=doc.version)
     return doc
 
@@ -1090,10 +1141,10 @@ def save_application_document_upload(user, application_id, kind, file):
         raise ValidationError('Dokumenty można dodać do szkicu lub zgłoszenia do uzupełnienia.')
     if kind not in ['education', 'fee', 'portfolio', 'bonus']:
         raise ValidationError('Wybierz typ dokumentu.')
-    digest = validate_upload(file, kind)
+    cleaned_file, digest = sanitize_upload(file, kind)
     revision = (app.documents.filter(kind=kind).aggregate(m=Max('revision'))['m'] or 0) + 1
-    doc = Document.objects.create(application=app, kind=kind, revision=revision, file=file,
-                                  original_name=clean_filename(file.name), sha256=digest)
+    doc = Document.objects.create(application=app, kind=kind, revision=revision, file=cleaned_file,
+                                  original_name=cleaned_file.name, sha256=digest)
     services.audit(user, 'document.uploaded', app.public_id, kind=kind, revision=revision, hash=doc.sha256)
     app.revision += 1
     app.save(update_fields=['revision'])
@@ -1111,6 +1162,8 @@ def download(request, document_id):
     doc = Document.objects.select_related('application').get(pk=document_id)
     if request.user.role == 'candidate' and doc.application.candidate_id != request.user.id:
         raise PermissionDenied('Nie masz dostępu do tego dokumentu.')
+    if request.user.role != 'candidate' and doc.application.status == 'draft':
+        raise PermissionDenied('Dokumenty roboczego szkicu są dostępne dla komisji dopiero po złożeniu zgłoszenia.')
     services.audit(request.user, 'document.downloaded', doc.application.public_id, document=doc.id)
     return _private_attachment(doc.file.open('rb'), doc.original_name)
 

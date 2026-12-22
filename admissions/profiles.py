@@ -194,9 +194,10 @@ def attach_documents(app):
     kinds = {'education': 'education' if app.offer.degree == 'I' else 'diploma'}
     if app.offer.portfolio_required or app.offer.portfolio_bonus:
         kinds['portfolio'] = 'portfolio'
-        contact = CandidateContact.objects.filter(user=app.candidate).first()
-        if contact and contact.portfolio_url:
-            app.portfolio_url = contact.portfolio_url
+        if not app.portfolio_url:
+            contact = CandidateContact.objects.filter(user=app.candidate).first()
+            if contact and contact.portfolio_url:
+                app.portfolio_url = contact.portfolio_url
     if app.offer.degree == 'I':
         kinds['qualification'] = 'qualification'
         if app.bonus_claimed:

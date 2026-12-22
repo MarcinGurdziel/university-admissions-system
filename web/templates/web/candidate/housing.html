@@ -79,7 +79,19 @@
             {% if housing.request and housing.request.status == 'pending' %}Zapisz zmianę preferencji{% else %}Złóż wniosek o akademik{% endif %}
           </button>
           {% if housing.request and housing.request.status == 'pending' %}
-            <button type="submit" name="op" value="withdraw" class="btn btn-secondary btn-sm btn-block">Wycofaj wniosek</button>
+            <div x-data="{ confirmWithdrawDorm: false }">
+              <button type="button" class="btn btn-secondary btn-sm btn-block" @click="confirmWithdrawDorm = true">Wycofaj wniosek</button>
+              <div class="modal-backdrop" x-show="confirmWithdrawDorm" x-cloak @click.self="confirmWithdrawDorm = false" @keydown.escape.window="confirmWithdrawDorm = false" role="dialog" aria-modal="true" aria-label="Potwierdzenie wycofania wniosku o akademik">
+                <div class="modal-card">
+                  <h2 class="card-title">Wycofać wniosek o akademik?</h2>
+                  <p class="card-subtitle">Wniosek o przydział miejsca w osiedlu studenckim zostanie wycofany. Możesz go ponownie złożyć przed końcem naboru.</p>
+                  <div class="btn-row" style="justify-content:flex-end;">
+                    <button type="button" class="btn btn-secondary btn-sm" @click="confirmWithdrawDorm = false">Anuluj</button>
+                    <button type="submit" name="op" value="withdraw" class="btn btn-danger btn-sm">Tak, wycofaj wniosek</button>
+                  </div>
+                </div>
+              </div>
+            </div>
           {% endif %}
         </div>
       {% endif %}

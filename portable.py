@@ -74,6 +74,38 @@ def environment(owner=False):
     return cfg
 
 
+def _set_pg_port(cluster, port):
+    """Aktualizuje numer portu w pliku postgresql.conf po automatycznej zmianie zajętego portu bazy."""
+    conf_path = cluster / 'postgresql.conf'
+    if not conf_path.is_file():
+        return
+    lines = conf_path.read_text(encoding='utf-8').splitlines()
+    updated = [line for line in lines if not line.strip().startswith('port =')]
+    updated.append(f'port = {int(port)}')
+    conf_path.write_text('\n'.join(updated) + '\n', encoding='utf-8')
+
+
+def _running_pid_port(cluster, owner_password):
+    """Sprawdza na podstawie postmaster.pid, czy klaster PostgreSQL już działa i akceptuje połączenia pk_owner."""
+    pid_file = cluster / 'postmaster.pid'
+    if not pid_file.is_file():
+        return None
+    try:
+        lines = pid_file.read_text(encoding='utf-8', errors='replace').splitlines()
+        port = int(lines[3].strip()) if len(lines) >= 4 else None
+    except (OSError, ValueError):
+        return None
+    if not port:
+        return None
+    try:
+        import psycopg
+        with psycopg.connect(host='127.0.0.1', port=port, user='pk_owner',
+                             password=owner_password, dbname='postgres', connect_timeout=2):
+            return port
+    except Exception:
+        return None
+
+
 def start_database():
     """Inicjalizuje klaster PostgreSQL (jeśli brak), uruchamia demona i zapewnia istnienie roli pk_app oraz bazy."""
     import psycopg
@@ -92,9 +124,23 @@ def start_database():
             pwfile.unlink(missing_ok=True)
         with (cluster / 'postgresql.conf').open('a', encoding='utf-8') as f:
             f.write(f"\nlisten_addresses = '127.0.0.1'\nport = {cfg['db_port']}\nmax_connections = 40\nshared_buffers = '64MB'\n")
-    status = subprocess.run([str(PG / 'pg_ctl.exe'), '-D', str(cluster), 'status'],
-                            capture_output=True, env=_pg_env(), creationflags=HIDDEN)
-    if status.returncode:
+    live_port = _running_pid_port(cluster, cfg['owner_password'])
+    if live_port:
+        if live_port != cfg['db_port']:
+            cfg['db_port'] = live_port
+            (DATA / 'local.json').write_text(json.dumps(cfg, indent=2), encoding='utf-8')
+        status_running = True
+    else:
+        status = subprocess.run([str(PG / 'pg_ctl.exe'), '-D', str(cluster), 'status'],
+                                capture_output=True, env=_pg_env(), creationflags=HIDDEN)
+        status_running = status.returncode == 0
+    if not status_running:
+        # Jeśli zapamiętany port (np. 55432) został zajęty przez inny program, automatycznie wybierz wolny port.
+        chosen_port = free_port(cfg['db_port'])
+        if chosen_port != cfg['db_port']:
+            cfg['db_port'] = chosen_port
+            (DATA / 'local.json').write_text(json.dumps(cfg, indent=2), encoding='utf-8')
+            _set_pg_port(cluster, chosen_port)
         # Demon nie może dziedziczyć przechwyconego potoku (PIPE), bo communicate() czekałoby w nieskończoność na EOF.
         with (DATA / 'postgres-start.log').open('a', encoding='utf-8') as log:
             subprocess.run([str(PG / 'pg_ctl.exe'), '-D', str(cluster), '-l', str(DATA / 'postgres.log'),

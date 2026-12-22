@@ -297,15 +297,36 @@ def run_scenario(actor, campaign_id, scenario):
             campaign.refresh_from_db()
         populate_campaign(campaign, actor)
         return {'message':'Wczytano różne przypadki kandydatów: do weryfikacji, uzupełnienia, odrzucenia, przyjęcia i rezerwy.'}
-    if Application.objects.filter(offer__campaign=campaign, candidate__is_demo=False).exclude(status__in=['draft','withdrawn','rejected']).exists():
-        raise ValidationError('Nabór zawiera aktywne zgłoszenia spoza kont demonstracyjnych. Obsłuż go ręcznie albo wybierz pustą edycję demo.')
     if scenario == 'ready':
         prepare_demo_applications(actor, campaign)
         return {'message': 'Dokumenty demonstracyjne oceniono. W „Kierunki i listy” zobaczysz, kiedy każdą listę można opublikować.'}
-    moments = sorted({moment for r in campaign.rounds.all() for moment in (r.start,r.application_end,r.end)})
+    moments = sorted({moment for r in campaign.rounds.all() for moment in (r.start, r.application_end, r.end)})
     future = [moment for moment in moments if moment > campaign.now()]
+    targets = future[:1] if scenario == 'step' else future
+    # Konta spoza trybu demo nigdy nie są rozstrzygane automatycznie — przed zamknięciem zapisów
+    # i publikacją listy wymagamy jedynie ręcznej weryfikacji ich złożonych zgłoszeń.
+    limit_time = targets[-1] if targets else campaign.now()
+    pending_real = list(
+        Application.objects.filter(
+            offer__campaign=campaign,
+            candidate__is_demo=False,
+            status__in=['submitted', 'correction'],
+            round__application_end__lte=limit_time,
+        )
+        .select_related('candidate', 'offer__program', 'round')
+        .order_by('id')[:5]
+    )
+    if pending_real:
+        names = ', '.join(
+            f'{a.candidate.first_name} {a.candidate.last_name} ({a.offer.program.name}, tura {a.round.number})'
+            for a in pending_real[:3]
+        )
+        suffix = '…' if len(pending_real) > 3 else ''
+        raise ValidationError(
+            f'Najpierw rozpatrz zgłoszenia kandydatów spoza kont demo w zamykanej turze: {names}{suffix}.'
+        )
     settle_current_stage(actor, campaign)
-    for moment in future[:1] if scenario == 'step' else future:
+    for moment in targets:
         services.move_clock(actor, campaign.id, moment)
         campaign.refresh_from_db()
         if campaign.closed:
@@ -315,4 +336,11 @@ def run_scenario(actor, campaign_id, scenario):
     if campaign.closed:
         return scenario_result(campaign)
     stamp = timezone.localtime(campaign.now()).strftime('%d.%m.%Y, %H:%M')
-    return {'message': f'Scenariusz przeszedł do {stamp}. W „Kierunki i listy” widać opublikowane wyniki i potwierdzone miejsca.'}
+    awaiting_real = Application.objects.filter(
+        offer__campaign=campaign, candidate__is_demo=False, status='qualified', round__end__gt=campaign.now(),
+    ).count()
+    extra = (
+        f' Kandydaci spoza kont demo oczekujący na samodzielne potwierdzenie miejsca: {awaiting_real}.'
+        if awaiting_real else ''
+    )
+    return {'message': f'Scenariusz przeszedł do {stamp}. W „Kierunki i listy” widać opublikowane wyniki i potwierdzone miejsca.{extra}'}

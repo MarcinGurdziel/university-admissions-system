@@ -24,7 +24,7 @@
     <div style="flex:1; min-width:260px;">
       <div class="btn-row" style="margin-bottom:6px;">
         <span class="chip chip-{{ app.tone }}">{{ app.status_label }}</span>
-        <span class="chip chip-muted">{{ app.degree }} stopień · {{ app.mode }} · tura {{ app.round }}</span>
+        <span class="chip chip-muted">{% if app.degree == 'PG' %}Studia podyplomowe{% else %}{{ app.degree }} stopień{% endif %} · {{ app.mode }} · tura {{ app.round }}</span>
         <span class="chip {% if app.photo_approved %}chip-teal{% elif app.photo %}chip-warn{% else %}chip-danger{% endif %}">
           {% if app.photo_approved %}Zdjęcie zaakceptowane (v{{ app.photo.version }}){% elif app.photo %}Zdjęcie do akceptacji (v{{ app.photo.version }}){% else %}Brak zdjęcia{% endif %}
         </span>
@@ -135,7 +135,7 @@
             <select id="id_bonus_cat" name="bonus_category">
               {% for b in bonus_catalog %}
                 <option value="{{ b.code }}"{% if app.bonus_category == b.code %} selected{% endif %}>
-                  {{ b.points }} pkt — {{ b.label }}
+                  {{ b.points }} pkt — {{ b.title }}
                 </option>
               {% endfor %}
             </select>
@@ -147,10 +147,20 @@
           <textarea id="id_feedback" name="feedback" placeholder="Opcjonalna uwaga przy zatwierdzeniu lub konkretny powód zwrotu/odrzucenia…">{{ app.feedback }}</textarea>
         </div>
 
-        <div class="btn-row" style="margin-top:12px;">
+        <div class="btn-row" style="margin-top:12px;" x-data="{ confirmReject: false }">
           <button type="submit" name="op" value="verify" class="btn btn-teal">Zatwierdź dokumenty i opłatę ✓</button>
           <button type="submit" name="op" value="correct" class="btn btn-secondary">Do uzupełnienia</button>
-          <button type="submit" name="op" value="reject" class="btn btn-danger">Odrzuć</button>
+          <button type="button" class="btn btn-danger" @click="confirmReject = true">Odrzuć</button>
+          <div class="modal-backdrop" x-show="confirmReject" x-cloak @click.self="confirmReject = false" @keydown.escape.window="confirmReject = false" role="dialog" aria-modal="true" aria-label="Potwierdzenie odrzucenia zgłoszenia">
+            <div class="modal-card">
+              <h2 class="card-title">Odrzucić zgłoszenie?</h2>
+              <p class="card-subtitle">Zgłoszenie kandydata <strong>{{ app.candidate }}</strong> na kierunek <strong>{{ app.name }}</strong> zostanie odrzucone. Upewnij się, że w polu powyżej wpisano uzasadnienie decyzji.</p>
+              <div class="btn-row" style="justify-content:flex-end;">
+                <button type="button" class="btn btn-secondary btn-sm" @click="confirmReject = false">Anuluj</button>
+                <button type="submit" name="op" value="reject" class="btn btn-danger btn-sm">Tak, odrzuć zgłoszenie</button>
+              </div>
+            </div>
+          </div>
         </div>
       </form>
     {% endif %}

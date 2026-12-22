@@ -22,7 +22,7 @@
     <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap; margin-bottom:10px;">
       <div>
         <h2 class="card-title" style="margin:0 0 3px;">{{ a.name }}</h2>
-        <div class="field-hint">{{ a.degree }} stopień · {{ a.mode }} · tura {{ a.round }} · wydział {{ a.faculty }}</div>
+        <div class="field-hint">{% if a.degree == 'PG' %}Studia podyplomowe{% else %}{{ a.degree }} stopień{% endif %} · {{ a.mode }} · tura {{ a.round }} · wydział {{ a.faculty }}</div>
       </div>
       <div class="btn-row">
         <span class="chip chip-{{ a.tone }}">{{ a.status_label }}</span>

@@ -175,6 +175,8 @@ def user_applications(user, campaign, *, app_ids=None, status='', mode='', q='',
                               Prefetch('ranking_entries', latest_rankings, to_attr='latest_rankings')))
     if user.role == 'candidate':
         apps = apps.filter(candidate=user)
+    else:
+        apps = apps.exclude(status='draft')
     if app_ids is not None:
         apps = apps.filter(pk__in=app_ids)
     if status:
@@ -360,10 +362,11 @@ def nav_sections_for_role(role, unread=0):
         ('Dla kandydatów', [
             ('discover', 'Odkryj PK', '/odkryj', 0),
             ('catalog', 'Kierunki studiów', '/kierunki', 0),
+            ('timeline', 'Harmonogram', '/harmonogram', 0),
+            ('thresholds', 'Progi rekrutacyjne', '/progi', 0),
             ('campus', 'Życie na PK', '/zycie-na-pk', 0),
             ('lecturers', 'Poznaj wykładowców', '/wykladowcy', 0),
             ('krakow', 'Poznaj Kraków', '/krakow', 0),
-            ('thresholds', 'Progi rekrutacyjne', '/progi', 0),
         ]),
     ]
 

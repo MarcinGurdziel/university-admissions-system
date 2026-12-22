@@ -10,7 +10,7 @@ from django.shortcuts import redirect, render
 from admissions import api as api_views, editorial, housing, profiles, services
 from admissions.campus import WELCOME_NOTIFICATION, WELCOME_OATH_INSTRUCTION
 from admissions.content import BRAND_COLORS, dashboard_slides
-from admissions.domain import number
+from admissions.domain import number, valid_higher_diploma_title
 from admissions.identity import demo_pesel
 from admissions.models import (
     AcademicAverage, AllowedProfession, AllowedSubject, Application, Campaign,
@@ -100,17 +100,30 @@ def profile_view(request):
                 return redirect_with_flash('/profil', 'Uzupełniono demonstracyjne dane osobowe i adres.', 'success', request)
 
             address_payload = {k: request.POST.get(k, '').strip() for k in profiles.ADDRESS_FIELDS}
+            address_vals = profiles.address_values(address_payload)
+            existing_res = Residence.objects.filter(user=user).first()
+            address_needs_geocode = (
+                op == 'save_and_locate'
+                or not existing_res
+                or existing_res.latitude is None
+                or any(address_vals[k] != getattr(existing_res, k) for k in profiles.ADDRESS_FIELDS if k != 'apartment')
+            )
             coordinates = None
-            if op == 'save_and_locate':
-                address_obj = Residence(**profiles.address_values(address_payload))
+            geocode_soft_error = False
+            if address_needs_geocode:
+                address_obj = Residence(**address_vals)
                 try:
                     coordinates = profiles.geocode(address_obj)
                 except profiles.PostalCodeMismatch as mismatch:
                     postal_suggestion = mismatch.postal_code
                     error = (
                         f'Geoportal rozpoznał ten budynek pod kodem pocztowym {mismatch.postal_code}. '
-                        'Zmień kod pocztowy na sugerowany i kliknij ponownie „Zapisz i ustal położenie”.'
+                        'Użyj sugerowanego kodu pocztowego i kliknij ponownie „Zapisz profil”.'
                     )
+                except Exception:
+                    if op == 'save_and_locate':
+                        raise
+                    geocode_soft_error = True
 
             if not postal_suggestion:
                 levels = request.POST.getlist('exam_level')
@@ -130,6 +143,8 @@ def profile_view(request):
                 diploma_title = request.POST.get('diploma', '').strip()
                 if len(diploma_title) > 120:
                     raise DjangoValidationError('Tytuł może mieć do 120 znaków.')
+                if diploma_title and not valid_higher_diploma_title(diploma_title):
+                    raise DjangoValidationError('Podaj tytuł ukończenia studiów co najmniej I stopnia (np. inżynier, licencjat, magister).')
                 average_raw = request.POST.get('average', '').strip().replace(',', '.')
                 if len(exams) > 15:
                     raise DjangoValidationError('Dodaj maksymalnie 15 wyników.')
@@ -160,12 +175,16 @@ def profile_view(request):
                     else:
                         AcademicAverage.objects.filter(user=locked).delete()
                     locked.exam_results.all().delete()
+                    seen_exams = set()
                     for exam in exams:
                         lvl, subj = exam['level'], exam['subject']
                         if lvl not in ('basic', 'extended', 'technical') or subj not in (allowed_professions if lvl == 'technical' else allowed_subjects):
                             raise DjangoValidationError('Niepoprawny przedmiot lub kwalifikacja.')
                         if lvl == 'basic' and subj != 'matematyka':
                             raise DjangoValidationError('Wskaźnik uwzględnia poziom podstawowy tylko z matematyki.')
+                        if (lvl, subj) in seen_exams:
+                            raise DjangoValidationError(f'Wynik dla przedmiotu „{subj}” na tym poziomie został już wprowadzony.')
+                        seen_exams.add((lvl, subj))
                         ExamResult.objects.create(user=locked, level=lvl, subject=subj, value=number(exam['value']))
                     services.audit(locked, 'profile.updated', locked.id)
                     if coordinates is not None:
@@ -174,6 +193,13 @@ def profile_view(request):
                         services.audit(locked, 'profile.residence_located', locked.id)
                         dist = fmt_km(profiles.distance_km(lat, lon))
                         return redirect_with_flash('/profil', f'Zapisano profil i ustalono położenie ({dist} od kampusu Warszawska).', 'success', request)
+                if geocode_soft_error:
+                    return redirect_with_flash(
+                        '/profil',
+                        'Zapisano profil. Nie udało się obecnie połączyć z Geoportalem — położenie ustalisz przy kolejnym zapisie.',
+                        'success',
+                        request,
+                    )
                 return redirect_with_flash('/profil', 'Zapisano zmiany w profilu.', 'success', request)
         except Exception as exc:
             error = error_text(exc)
@@ -259,10 +285,13 @@ def application_detail_view(request, app_id):
                     })
                     msg = 'Zapisano szkic zgłoszenia.'
                 elif op == 'submit':
-                    services.save_draft(user, app_id, {
-                        'portfolio_url': request.POST.get('portfolio_url', '').strip(),
-                        'bonus_claimed': request.POST.get('bonus_claimed') == 'on',
-                    })
+                    # Blokujemy wiersz zgłoszenia przed sprawdzeniem statusu, aby uniknąć wyścigu TOCTOU przy równoczesnym kliknięciu (F06 / N08).
+                    locked_app = Application.objects.select_for_update().get(pk=app_id, candidate=user)
+                    if locked_app.status in ('draft', 'correction'):
+                        services.save_draft(user, app_id, {
+                            'portfolio_url': request.POST.get('portfolio_url', '').strip(),
+                            'bonus_claimed': request.POST.get('bonus_claimed') == 'on',
+                        })
                     expected_round = request.POST.get('expected_round', '')
                     services.submit(user, app_id, int(expected_round) if expected_round.isdigit() else None)
                     msg = 'Zgłoszenie zostało złożone do komisji rekrutacyjnej.'

@@ -1,23 +1,49 @@
 """Lekki punkt końcowy odpytywania HTMX co 5 sekund realizujący nieinwazyjną synchronizację stanu (N08)."""
 from django.http import HttpResponse
-from django.shortcuts import render
+from django.shortcuts import redirect, render
 from admissions import api as api_views
 from .auth import web_view
 
 
 @web_view(roles=('candidate', 'commission'))
 def sync_view(request):
-    """Zwraca HTTP 204 przy braku zmian lub fragment banera synchronizacji po zmianie rewizji bądź liczby powiadomień."""
+    """Zwraca HTTP 204 przy braku zmian lub lekki fragment HTMX aktualizujący licznik i powiadomienie toast (N08)."""
+    # Bezpośrednie wejście przeglądarki na /sync (poza HTMX) przekierowuje na właściwy pulpit zamiast surowego fragmentu.
+    if request.headers.get('HX-Request') != 'true' and (
+        request.headers.get('Sec-Fetch-Mode') == 'navigate'
+        or 'text/html' in request.headers.get('Accept', '')
+    ):
+        return redirect('/komisja/pulpit' if request.web_user.role == 'commission' else '/pulpit')
     current_rev = api_views.workspace_revision()
     client_rev = request.GET.get('rev', '')
     changed = bool(client_rev.isdigit() and int(client_rev) != current_rev)
-    unread = request.web_user.notifications.filter(read=False).count() if request.web_user.role == 'candidate' else 0
+    role = request.web_user.role
+    unread = request.web_user.notifications.filter(read=False).count() if role == 'candidate' else 0
     raw_unread = request.GET.get('unread', '0')
     client_unread = int(raw_unread) if raw_unread.isdigit() else -1
+    has_new_unread = role == 'candidate' and unread > max(0, client_unread)
     if not changed and unread == client_unread:
         return HttpResponse(status=204)
+    toast_title, toast_body, toast_href, toast_label = '', '', '', ''
+    if has_new_unread:
+        latest = request.web_user.notifications.filter(read=False).order_by('-created_at', '-id').first()
+        if latest:
+            toast_title = latest.title
+            toast_body = latest.message
+            toast_href = '/powiadomienia'
+            toast_label = 'Zobacz powiadomienia'
+    elif changed and role == 'commission':
+        toast_title = 'Nowe zmiany w naborze'
+        toast_body = 'Na serwerze pojawiły się nowe zgłoszenia lub zaktualizowany stan naboru.'
+        toast_label = 'Pokaż zmiany'
     return render(request, 'web/partials/sync_banner.html', {
         'changed': changed,
+        'current_rev': current_rev,
         'unread': unread,
-        'role': request.web_user.role,
+        'has_new_unread': has_new_unread,
+        'role': role,
+        'toast_title': toast_title,
+        'toast_body': toast_body,
+        'toast_href': toast_href,
+        'toast_label': toast_label,
     })

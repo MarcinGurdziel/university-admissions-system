@@ -10,7 +10,18 @@
   <script defer src="/static/web/vendor/alpine.min.js"></script>
   {% block head %}{% endblock %}
 </head>
-<body x-data="{ menuOpen: false, accountOpen: false, aboutOpen: false }"
+<body x-data="{
+        menuOpen: false, accountOpen: false, aboutOpen: false,
+        toasts: [],
+        pushToast(item) {
+          const id = Date.now() + Math.random();
+          this.toasts.push({ id, ...item });
+          if (this.toasts.length > 3) this.toasts.shift();
+          setTimeout(() => { this.toasts = this.toasts.filter((t) => t.id !== id); }, 10000);
+        },
+        dismissToast(id) { this.toasts = this.toasts.filter((t) => t.id !== id); }
+      }"
+      @pk-toast.window="pushToast($event.detail)"
       @keydown.escape.window="aboutOpen = false; accountOpen = false; menuOpen = false"
       hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
   <a href="#main-content" class="skip-link">Przejdź do treści głównej</a>
@@ -80,7 +91,7 @@
               <button type="button" class="user-menu-btn" @click="accountOpen = !accountOpen"
                       :aria-expanded="accountOpen.toString()" aria-haspopup="menu">
                 <span class="user-avatar" aria-hidden="true">{{ web_user.first_name|slice:":1" }}{{ web_user.last_name|slice:":1" }}</span>
-                <span>{{ web_user.first_name }} {{ web_user.last_name }}</span>
+                <span class="user-menu-name">{{ web_user.first_name }} {{ web_user.last_name }}</span>
                 <span class="user-role-tag">{{ web_user.get_role_display }}</span>
                 <span style="font-size:10px; color:var(--pk-muted);" aria-hidden="true">▾</span>
               </button>
@@ -139,7 +150,7 @@
         <div id="sync-container"
              hx-get="/sync?rev={{ workspace_revision }}&unread={{ unread_count }}"
              hx-trigger="every 5s"
-             hx-swap="innerHTML"></div>
+             hx-swap="outerHTML"></div>
       {% endif %}
 
       <main id="main-content" class="page-wrap" tabindex="-1">
@@ -177,6 +188,50 @@
       </div>
     </div>
   </div>
+  <div class="pk-toast-stack" aria-live="polite" aria-atomic="true">
+    <template x-for="toast in toasts" :key="toast.id">
+      <div class="pk-toast" role="status">
+        <div class="pk-toast-icon" aria-hidden="true">{% nav_icon 'notifications' 18 %}</div>
+        <div class="pk-toast-content">
+          <div class="pk-toast-title" x-text="toast.title"></div>
+          <div class="pk-toast-body" x-text="toast.body"></div>
+          <template x-if="toast.href">
+            <a class="pk-toast-action" :href="toast.href" x-text="toast.label || 'Zobacz powiadomienia →'"></a>
+          </template>
+          <template x-if="!toast.href && toast.reload">
+            <button type="button" class="pk-toast-action" @click="window.location.reload()" x-text="toast.label || 'Pokaż zmiany'"></button>
+          </template>
+        </div>
+        <button type="button" class="pk-toast-close" @click="dismissToast(toast.id)" aria-label="Zamknij powiadomienie">✕</button>
+      </div>
+    </template>
+  </div>
+
+  <script>
+  document.addEventListener('htmx:afterSettle', (evt) => {
+    const xhr = evt.detail && evt.detail.xhr;
+    const path = evt.detail && evt.detail.requestConfig && evt.detail.requestConfig.path;
+    if (!xhr || xhr.status !== 200 || !path || !path.startsWith('/sync')) return;
+    const el = document.getElementById('sync-container');
+    if (!el) return;
+    const d = el.dataset || {};
+    if (d.syncNewUnread === '1' && d.syncTitle) {
+      window.dispatchEvent(new CustomEvent('pk-toast', {
+        detail: { title: d.syncTitle, body: d.syncBody || '', href: d.syncHref || '/powiadomienia', label: d.syncLabel || 'Zobacz powiadomienia' }
+      }));
+    } else if (d.syncChanged === '1' && d.syncRole === 'commission' && d.syncTitle) {
+      window.dispatchEvent(new CustomEvent('pk-toast', {
+        detail: { title: d.syncTitle, body: d.syncBody || '', reload: true, label: d.syncLabel || 'Pokaż zmiany' }
+      }));
+    } else if (d.syncChanged === '1' && window.__pkProfileDirty) {
+      window.dispatchEvent(new CustomEvent('pk-toast', {
+        detail: { title: 'Aktualizacja naboru', body: 'Stan naboru zmienił się na serwerze w trakcie edycji formularza.' }
+      }));
+    }
+    delete el.dataset.syncNewUnread;
+    delete el.dataset.syncChanged;
+  });
+  </script>
   {% block scripts %}{% endblock %}
 </body>
 </html>

@@ -2,7 +2,7 @@
 {% block title %}Harmonogram{% endblock %}
 {% block content %}
 {% for g in groups %}
-  <section class="card" style="padding:26px 28px;">
+  <section class="card card-timeline">
     <h2 style="margin:0 0 20px; font-size:22px; font-weight:700; color:{{ g.color }};">{{ g.label }}</h2>
     {% for r in g.rounds %}
       <div class="tl-round">

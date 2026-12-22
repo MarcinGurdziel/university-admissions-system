@@ -7,16 +7,15 @@
     <h1 class="page-title">Mój profil</h1>
     <p class="page-desc">Dane zapisujesz raz — trafiają do każdego nowego zgłoszenia. Późniejsza podmiana zdjęcia lub pliku nie przepisuje wysłanej historii.</p>
   </div>
-  <div class="btn-row" style="flex-shrink:0;">
-    {% if demo_mode and not profile.complete %}
+  {% if demo_mode and not profile.complete %}
+    <div class="btn-row" style="flex-shrink:0;">
       <form method="post" action="/profil">
         {% csrf_token %}
         <input type="hidden" name="op" value="demo_identity">
         <button type="submit" class="btn btn-secondary btn-sm">Uzupełnij dane demo</button>
       </form>
-    {% endif %}
-    <button type="submit" form="profile-main-form" name="op" value="save" class="btn">Zapisz profil</button>
-  </div>
+    </div>
+  {% endif %}
 </div>
 
 {% if error %}
@@ -58,7 +57,7 @@
             {% nav_icon 'upload' 15 %}
             <span>{% if profile.photo %}Wybierz nowe zdjęcie…{% else %}Wybierz zdjęcie…{% endif %}</span>
             <input type="file" name="file" accept=".png,.jpg,.jpeg" required
-                   onchange="this.previousElementSibling.textContent='Wysyłanie…'; window.__pkProfileDirty=false; this.form.submit();">
+                   onchange="if (window.__pkProfileDirty && !confirm('Masz niezapisane zmiany w formularzu profilu. Przesłanie zdjęcia odświeży stronę — kontynuować bez zapisania tych pól?')) { this.value=''; return; } this.previousElementSibling.textContent='Wysyłanie…'; window.__pkProfileDirty=false; this.form.submit();">
           </label>
         </form>
       </div>
@@ -102,7 +101,7 @@
               {% nav_icon 'upload' 13 %}
               <span>Dodaj / zastąp…</span>
               <input type="file" name="file" accept=".pdf,.png,.jpg,.jpeg" required
-                     onchange="this.previousElementSibling.textContent='Wysyłanie…'; window.__pkProfileDirty=false; this.form.submit();">
+                     onchange="if (window.__pkProfileDirty && !confirm('Masz niezapisane zmiany w formularzu profilu. Przesłanie dokumentu odświeży stronę — kontynuować bez zapisania tych pól?')) { this.value=''; return; } this.previousElementSibling.textContent='Wysyłanie…'; window.__pkProfileDirty=false; this.form.submit();">
             </label>
           </form>
         </div>
@@ -184,9 +183,8 @@
         {% if profile.located %}
           <span class="chip chip-teal">Położenie ustalone · {{ distance_fmt }} od ul. Warszawskiej</span>
         {% else %}
-          <span class="chip chip-muted">Położenie nieustalone (Geoportal)</span>
+          <span class="chip chip-muted">Położenie ustali się automatycznie przy zapisie profilu (Geoportal)</span>
         {% endif %}
-        <button type="submit" name="op" value="save_and_locate" class="btn btn-teal btn-sm">Zapisz i ustal położenie (Geoportal)</button>
       </div>
     </div>
   </div>
@@ -195,8 +193,16 @@
     <div class="card">
       <h2 class="card-title">Ukończone studia (II stopień / Podyplomowe)</h2>
       <div class="field">
-        <label for="id_diploma">Tytuł zawodowy (np. inżynier, licencjat, magister)</label>
-        <input id="id_diploma" name="diploma" type="text" maxlength="120" value="{{ profile.diploma }}">
+        <label for="id_diploma">Tytuł zawodowy (co najmniej I stopnia: np. inżynier, licencjat, magister)</label>
+        <input id="id_diploma" name="diploma" type="text" maxlength="120" list="diploma-titles" value="{{ profile.diploma }}" placeholder="np. inżynier, licencjat, magister">
+        <datalist id="diploma-titles">
+          <option value="inżynier"></option>
+          <option value="licencjat"></option>
+          <option value="magister"></option>
+          <option value="magister inżynier"></option>
+          <option value="lekarz"></option>
+          <option value="doktor"></option>
+        </datalist>
       </div>
       <div class="field" style="margin-bottom:0;">
         <label for="id_average">Średnia ze studiów I stopnia (2,00 – 5,00)</label>
@@ -207,25 +213,25 @@
     <div class="card">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
         <h2 class="card-title" style="margin:0;">Wyniki matury i kwalifikacje (I stopień)</h2>
-        <button type="button" class="btn btn-secondary btn-sm" @click="addExam()" :disabled="exams.length >= 15">+ Dodaj wynik</button>
+        <button type="button" class="btn btn-secondary btn-sm" @click="addExam()" :disabled="exams.length >= 15 || !nextUnusedCombo()">+ Dodaj wynik</button>
       </div>
       <template x-if="!exams.length">
         <p class="card-subtitle">Brak zapisanych wyników egzaminów. Kliknij „+ Dodaj wynik”.</p>
       </template>
-      <template x-for="(row, i) in exams" :key="i">
-        <div style="display:grid; grid-template-columns:126px 1fr 78px 36px; gap:8px; margin-bottom:8px; align-items:center;">
-          <select name="exam_level" class="inline-input" x-model="row.level" @change="fixSubject(row)">
-            <option value="basic">Podstawowy</option>
-            <option value="extended">Rozszerzony</option>
-            <option value="technical">Kwalifikacja</option>
+      <template x-for="(row, i) in exams" :key="row.uid">
+        <div class="exam-row">
+          <select name="exam_level" class="inline-input exam-level" x-model="row.level" @change="fixSubject(row, i)">
+            <option value="basic" :disabled="!hasAvailableLevel('basic', i)">Podstawowy</option>
+            <option value="extended" :disabled="!hasAvailableLevel('extended', i)">Rozszerzony</option>
+            <option value="technical" :disabled="!hasAvailableLevel('technical', i)">Kwalifikacja</option>
           </select>
-          <select name="exam_subject" class="inline-input" x-model="row.subject">
-            <template x-for="opt in optionsFor(row.level)" :key="opt">
+          <select name="exam_subject" class="inline-input exam-subject" x-model="row.subject" @change="window.__pkProfileDirty = true">
+            <template x-for="opt in availableFor(row.level, i)" :key="opt">
               <option :value="opt" :selected="opt === row.subject" x-text="opt"></option>
             </template>
           </select>
-          <input name="exam_value" type="text" class="inline-input" placeholder="0–100" x-model="row.value" required>
-          <button type="button" class="btn btn-secondary btn-sm" style="padding:7px;" @click="exams.splice(i, 1); window.__pkProfileDirty = true;" aria-label="Usuń wynik">✕</button>
+          <input name="exam_value" type="text" class="inline-input exam-value" placeholder="0–100" x-model="row.value" required>
+          <button type="button" class="btn btn-secondary btn-sm exam-remove" style="padding:7px;" @click="exams.splice(i, 1); window.__pkProfileDirty = true;" aria-label="Usuń wynik">✕</button>
         </div>
       </template>
     </div>
@@ -233,7 +239,6 @@
 
   <div class="btn-row" style="margin-bottom:18px;">
     <button type="submit" name="op" value="save" class="btn">Zapisz profil</button>
-    <button type="submit" name="op" value="save_and_locate" class="btn btn-teal">Zapisz i ustal położenie adresu (Geoportal)</button>
   </div>
 </form>
 
@@ -263,7 +268,9 @@ if (errEl) errEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
 function profileForm(initialSuggestion) {
   const subjects = JSON.parse(document.getElementById('allowed-subjects-json').textContent);
   const professions = JSON.parse(document.getElementById('allowed-professions-json').textContent);
-  const initial = JSON.parse(document.getElementById('profile-exams-json').textContent);
+  let nextUid = 1;
+  const initial = JSON.parse(document.getElementById('profile-exams-json').textContent)
+    .map((row) => ({ ...row, uid: nextUid++ }));
   return {
     postalCode: '{{ profile.address.postal_code|escapejs }}',
     suggestion: initialSuggestion || '',
@@ -273,16 +280,34 @@ function profileForm(initialSuggestion) {
       if (level === 'technical') return professions;
       return subjects;
     },
-    fixSubject(row) {
-      const opts = this.optionsFor(row.level);
+    isTaken(level, subject, excludeIdx) {
+      return this.exams.some((r, idx) => idx !== excludeIdx && r.level === level && r.subject === subject);
+    },
+    availableFor(level, rowIdx) {
+      return this.optionsFor(level).filter((opt) => !this.isTaken(level, opt, rowIdx));
+    },
+    hasAvailableLevel(level, rowIdx) {
+      return this.availableFor(level, rowIdx).length > 0;
+    },
+    nextUnusedCombo() {
+      const order = [
+        ...subjects.map((s) => ({ level: 'extended', subject: s })),
+        { level: 'basic', subject: 'matematyka' },
+        ...professions.map((p) => ({ level: 'technical', subject: p })),
+      ];
+      return order.find((c) => !this.isTaken(c.level, c.subject, -1)) || null;
+    },
+    fixSubject(row, rowIdx) {
+      const opts = this.availableFor(row.level, rowIdx);
       if (!opts.includes(row.subject)) row.subject = opts[0] || '';
       window.__pkProfileDirty = true;
     },
     addExam() {
-      if (this.exams.length < 15) {
-        this.exams.push({ level: 'extended', subject: subjects[0] || 'matematyka', value: '' });
-        window.__pkProfileDirty = true;
-      }
+      if (this.exams.length >= 15) return;
+      const next = this.nextUnusedCombo();
+      if (!next) return;
+      this.exams.push({ uid: nextUid++, level: next.level, subject: next.subject, value: '' });
+      window.__pkProfileDirty = true;
     }
   };
 }

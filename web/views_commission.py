@@ -26,7 +26,6 @@ STATUS_CHOICES = [
     ('rejected', 'Odrzucone'),
     ('withdrawn', 'Wycofane'),
     ('canceled', 'Kierunek nieuruchomiony'),
-    ('draft', 'Szkic'),
 ]
 
 
@@ -80,6 +79,11 @@ def application_review_view(request, app_id):
     app_obj = Application.objects.select_related('offer__campaign', 'offer__program__faculty', 'round').filter(pk=app_id).first()
     if not app_obj:
         return render(request, 'web/error.html', {'title': 'Nie znaleziono zgłoszenia', 'message': 'Wskazane zgłoszenie nie istnieje.'}, status=404)
+    if app_obj.status == 'draft':
+        return render(request, 'web/error.html', {
+            'title': 'Zgłoszenie w trakcie edycji',
+            'message': 'Ten szkic nie został jeszcze złożony przez kandydata do komisji rekrutacyjnej.',
+        }, status=403)
 
     if request.method == 'POST':
         op = request.POST.get('op', '')
@@ -438,6 +442,8 @@ def correction_view(request, app_id):
     app_obj = Application.objects.select_related('offer__program__faculty', 'candidate', 'round').filter(pk=app_id).first()
     if not app_obj:
         return render(request, 'web/error.html', {'title': 'Nie znaleziono zgłoszenia', 'message': 'Wskazane zgłoszenie nie istnieje.'}, status=404)
+    if app_obj.status == 'draft':
+        return render(request, 'web/error.html', {'title': 'Brak dostępu', 'message': 'Nieprzesłany szkic zgłoszenia jest prywatny dla kandydata.'}, status=403)
     keys = ['M', 'P1', 'P2'] if app_obj.offer.degree == 'I' else ['average'] if app_obj.offer.degree == 'II' else []
     error = ''
     if request.method == 'POST':

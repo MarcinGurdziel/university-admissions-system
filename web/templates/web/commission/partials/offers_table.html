@@ -35,7 +35,8 @@
                 <a class="btn btn-secondary btn-xs" href="/komisja/kierunki/{{ o.id }}/edytuj">Warunki</a>
               {% endif %}
               {% if o.publication_phase == 'ready' %}
-                <form method="post" action="/komisja/kierunki/{{ o.id }}/publikuj" style="margin:0;">
+                <form method="post" action="/komisja/kierunki/{{ o.id }}/publikuj" style="margin:0;"
+                      onsubmit="return confirm('Opublikować wyniki tej tury? Lista stanie się niezmienna (późniejsze zmiany wymagają korekty z uzasadnieniem).');">
                   {% csrf_token %}
                   <input type="hidden" name="expected_round" value="{{ o.round }}">
                   <input type="hidden" name="next" value="/komisja/kierunki">

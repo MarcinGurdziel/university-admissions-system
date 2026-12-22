@@ -6,7 +6,7 @@ zachowanie spójności schematu N02/N10). Ściśle ogranicza dostęp do portalu 
 """
 from functools import wraps
 import hashlib
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from django.core.cache import cache
 from django.core.signing import BadSignature, SignatureExpired, TimestampSigner
 from django.http import HttpResponse
@@ -89,13 +89,33 @@ def redirect_with_flash(url, message, level='success', request=None):
     return set_flash(response, message, level=level, request=request)
 
 
+_NON_PAGE_PATHS = (
+    '/sync', '/wyloguj', '/edycja', '/logowanie', '/rejestracja', '/odzyskiwanie',
+    '/komisja/eksport-csv', '/profil/zdjecie', '/profil/dokument',
+)
+_NON_PAGE_PREFIXES = ('/pliki/', '/api/', '/zgloszenia/utworz/')
+
+
+def _is_navigable_page_path(path):
+    """Sprawdza, czy ścieżka wskazuje pełną stronę portalu (wyklucza fragmenty HTMX, pliki i akcje POST)."""
+    clean = (path or '').rstrip('/') or '/'
+    if clean in _NON_PAGE_PATHS:
+        return False
+    if any(clean.startswith(prefix) for prefix in _NON_PAGE_PREFIXES):
+        return False
+    if clean.startswith('/komisja/kierunki/') and clean.endswith('/publikuj'):
+        return False
+    return True
+
+
 def safe_redirect_target(request, target, default='/'):
-    """Waliduje docelowy adres przekierowania, chroniąc przed podatnością Open Redirect."""
+    """Waliduje docelowy adres przekierowania, chroniąc przed Open Redirect i przekierowaniem na fragmenty HTMX."""
     raw = (target or '').strip()
     if raw and not raw.startswith('//') and '\\' not in raw and url_has_allowed_host_and_scheme(
         raw, allowed_hosts={request.get_host()}, require_https=request.is_secure()
     ):
-        return raw
+        if _is_navigable_page_path(urlsplit(raw).path):
+            return raw
     return default
 
 
@@ -141,12 +161,28 @@ def web_view(roles=None):
             user = attach_web_user(request)
             if roles is not None:
                 if user is None:
-                    login_url = '/logowanie?' + urlencode({'next': request.get_full_path()})
                     if request.headers.get('HX-Request') == 'true':
+                        # Dla zapytań HTMX (np. /sync) celem powrotu jest bieżąca strona przeglądarki, nigdy fragment częściowy.
+                        current_url = request.headers.get('HX-Current-URL', '')
+                        next_target = ''
+                        if current_url and url_has_allowed_host_and_scheme(
+                            current_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+                        ):
+                            parsed = urlsplit(current_url)
+                            rel = parsed.path + (f'?{parsed.query}' if parsed.query else '')
+                            if _is_navigable_page_path(parsed.path):
+                                next_target = rel
+                        login_url = ('/logowanie?' + urlencode({'next': next_target})) if next_target else '/logowanie'
                         resp = HttpResponse(status=401)
                         resp['HX-Redirect'] = login_url
+                        clear_session_cookie(resp)
+                        set_flash(resp, 'Sesja wygasła lub została zakończona. Zaloguj się ponownie.', 'warn', request)
                         return resp
-                    return redirect(login_url)
+                    next_target = safe_redirect_target(request, request.get_full_path(), '')
+                    login_url = ('/logowanie?' + urlencode({'next': next_target})) if next_target else '/logowanie'
+                    resp = redirect(login_url)
+                    clear_session_cookie(resp)
+                    return resp
                 if user.role not in roles:
                     return render(request, 'web/error.html', {
                         'title': 'Brak uprawnień',

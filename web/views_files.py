@@ -60,6 +60,8 @@ def application_document_file(request, document_id):
         raise Http404
     if request.web_user.role == 'candidate' and doc.application.candidate_id != request.web_user.id:
         return HttpResponse('Nie masz dostępu do tego dokumentu.', status=403)
+    if request.web_user.role != 'candidate' and doc.application.status == 'draft':
+        return HttpResponse('Dokumenty roboczego szkicu są dostępne dla komisji dopiero po złożeniu zgłoszenia.', status=403)
     services.audit(request.web_user, 'document.downloaded', doc.application.public_id, document=doc.id)
     return _file_response(doc.file, doc.original_name, inline=request.GET.get('download') != '1')
 

@@ -10,7 +10,7 @@ import pyotp
 from reportlab.pdfgen import canvas as pdf_canvas
 from rest_framework.test import APIClient
 
-from admissions import profiles, services
+from admissions import api as api_views, profiles, services
 from admissions.identity import demo_pesel
 from admissions.models import (
     Application, AuditEvent, Campaign, CandidateContact, CandidateIdentity,
@@ -286,10 +286,13 @@ class WebPortalTests(TestCase):
         self.assertEqual(h_req.status, 'withdrawn')
 
     def test_web_totp_setup_enable_login_disable_and_sync_endpoint(self):
-        from admissions.tests import fixed_totp
-
-        @fixed_totp
-        def _run():
+        from datetime import datetime
+        clock = [1800000010]
+        verify = pyotp.TOTP.verify
+        with patch('admissions.api.time.time', side_effect=lambda: clock[0]), \
+             patch('web.views_public.time.time', side_effect=lambda: clock[0]), \
+             patch.object(pyotp.TOTP, 'now', lambda self: self.at(clock[0])), \
+             patch.object(pyotp.TOTP, 'verify', lambda self, otp, for_time=None, valid_window=0: verify(self, otp, datetime.fromtimestamp(clock[0]), valid_window)):
             cand, _ = self._web_login('kandydat@demo.local')
             # Punkt /sync zwraca 204 przy braku zmian oraz 200 przy rozbieżnej rewizji
             from admissions.api import workspace_revision
@@ -299,7 +302,7 @@ class WebPortalTests(TestCase):
             self.assertEqual(cand.get(f'/sync?rev={rev}&unread={unread}').status_code, 204)
             self.assertEqual(cand.get('/sync?rev=0&unread=0').status_code, 200)
 
-            # Konfiguracja TOTP -> renderowanie kodu QR SVG -> aktywacja -> wyłączenie
+            # Konfiguracja TOTP -> renderowanie kodu QR SVG -> aktywacja -> blokada replay -> wyłączenie w kolejnym oknie
             setup = cand.post('/bezpieczenstwo', {'op': 'setup'})
             self.assertEqual(setup.status_code, 200)
             self.assertContains(setup, '<svg')
@@ -313,13 +316,18 @@ class WebPortalTests(TestCase):
             user.refresh_from_db()
             self.assertEqual(user.totp_secret, secret)
 
-            # Wyłączenie weryfikacji TOTP
+            # Powtórne użycie tego samego kodu do wyłączenia w tym samym oknie zostaje zablokowane
+            replay_dis = cand.post('/bezpieczenstwo', {'op': 'disable', 'password': self.demo_pw, 'code': code})
+            self.assertEqual(replay_dis.status_code, 200)
+            user.refresh_from_db()
+            self.assertEqual(user.totp_secret, secret)
+
+            # Wyłączenie weryfikacji TOTP świeżym kodem (+30 s)
+            clock[0] += 30
             dis = cand.post('/bezpieczenstwo', {'op': 'disable', 'password': self.demo_pw, 'code': pyotp.TOTP(secret).now()})
             self.assertEqual(dis.status_code, 302)
             user.refresh_from_db()
             self.assertEqual(user.totp_secret, '')
-
-        _run()
 
     def test_commission_batch_preview_and_commit(self):
         comm, _ = self._web_login('komisja@demo.local')
@@ -368,6 +376,41 @@ class WebPortalTests(TestCase):
         candidate.refresh_from_db()
         self.assertEqual(candidate.totp_secret, '')
         self.assertTrue(AuditEvent.objects.filter(action='account.totp_disabled_by_admin', entity=str(candidate.id)).exists())
+
+        # Po unieważnieniu sesji odpytywanie HTMX /sync kieruje na /logowanie z właściwą stroną (nigdy next=/sync)
+        revoked_sync = web_client.get(
+            '/sync?rev=0&unread=0',
+            HTTP_HX_REQUEST='true',
+            HTTP_HX_CURRENT_URL='http://testserver/pulpit',
+        )
+        self.assertEqual(revoked_sync.status_code, 401)
+        self.assertEqual(revoked_sync['HX-Redirect'], '/logowanie?next=%2Fpulpit')
+
+        # Również bezpośrednie żądanie /sync bez nagłówka HX-Current-URL nigdy nie wpisuje /sync jako celu powrotu
+        revoked_sync_no_curr = web_client.get('/sync?rev=0&unread=0', HTTP_HX_REQUEST='true')
+        self.assertEqual(revoked_sync_no_curr.status_code, 401)
+        self.assertEqual(revoked_sync_no_curr['HX-Redirect'], '/logowanie')
+
+        # Ponowne logowanie po zakończeniu sesji (nawet przy wymuszonym next=/sync) trafia na pełny /pulpit
+        relogin = web_client.post('/logowanie', {
+            'email': 'kandydat@demo.local', 'password': self.demo_pw, 'next': '/sync?rev=0&unread=0',
+        })
+        self.assertEqual(relogin.status_code, 302)
+        self.assertEqual(relogin['Location'], '/pulpit')
+        self.assertEqual(web_client.get('/pulpit').status_code, 200)
+
+        # Bezpośrednia nawigacja przeglądarki na /sync (Accept: text/html) przekierowuje na /pulpit
+        direct_sync = web_client.get('/sync?rev=0&unread=0', HTTP_ACCEPT='text/html,application/xhtml+xml')
+        self.assertEqual(direct_sync.status_code, 302)
+        self.assertEqual(direct_sync['Location'], '/pulpit')
+
+        # Logowanie komisji po wygaśnięciu sesji kandydata (?next=/pulpit) nie powoduje 403, tylko kieruje na /komisja/pulpit
+        comm_client = Client()
+        cross_role = comm_client.post('/logowanie', {
+            'email': 'komisja@demo.local', 'password': self.demo_pw, 'next': '/pulpit',
+        })
+        self.assertEqual(cross_role.status_code, 302)
+        self.assertEqual(cross_role['Location'], '/komisja/pulpit')
 
     def test_candidate_cannot_be_promoted_to_staff_and_admin_can_create_staff(self):
         admin = self._api_admin()
@@ -790,3 +833,179 @@ class WebPortalTests(TestCase):
             sync_resp = cand.get('/sync?rev=0&unread=0', HTTP_HX_REQUEST='true')
         self.assertEqual(sync_resp.status_code, 200)
         self.assertLessEqual(len(q_sync), 5)
+
+    def test_single_save_button_unique_exams_toast_notifications_and_non_demo_step(self):
+        """Weryfikuje: 1 przycisk zapisu profilu, zakaz duplikatów matury, powiadomienia toast /sync i krok etapu z realnym kandydatem."""
+        from admissions.models import Notification
+        client = Client()
+        pesel = demo_pesel(992004)
+        reg = client.post('/rejestracja', {
+            'first_name': 'Marcin', 'last_name': 'Tester', 'email': 'marcin.real@example.com',
+            'notification_email': '', 'password': 'VeryStrongPassword1!',
+            'pesel': pesel, 'phone': '501502503',
+            'city': 'Kraków', 'street': 'Warszawska', 'building': '24', 'apartment': '', 'postal_code': '31-155',
+        })
+        self.assertEqual(reg.status_code, 201)
+        real_user = User.objects.get(email='marcin.real@example.com')
+        self.assertFalse(real_user.is_demo)
+
+        # 1. Strona profilu ma dokładnie jeden przycisk „Zapisz profil” (brak duplikatów przycisków zapisu)
+        prof_page = client.get('/profil')
+        self.assertEqual(prof_page.status_code, 200)
+        html = prof_page.content.decode('utf-8')
+        self.assertEqual(html.count('Zapisz profil</button>'), 1)
+        self.assertNotIn('value="save_and_locate"', html)
+
+        # 2. Duplikat tego samego egzaminu (Rozszerzony + matematyka) zostaje odrzucony czytelnym błędem
+        dup = client.post('/profil', {
+            'op': 'save',
+            'first_name': 'Marcin', 'last_name': 'Tester',
+            'phone': '501502503', 'portfolio_url': '', 'notification_email': '',
+            'city': 'Kraków', 'street': 'Warszawska', 'building': '24', 'apartment': '', 'postal_code': '31-155',
+            'diploma': '', 'average': '',
+            'exam_level': ['extended', 'extended'],
+            'exam_subject': ['matematyka', 'matematyka'],
+            'exam_value': ['90', '95'],
+        })
+        self.assertEqual(dup.status_code, 200)
+        self.assertContains(dup, 'został już wprowadzony')
+
+        # Jednym przyciskiem „Zapisz profil” zapisuje się profil i automatycznie ustala współrzędne Geoportalu
+        with patch('admissions.profiles.geocode', return_value=(Decimal('50.071458'), Decimal('19.944000'))):
+            ok_save = client.post('/profil', {
+                'op': 'save',
+                'first_name': 'Marcin', 'last_name': 'Tester',
+                'phone': '501502503', 'portfolio_url': '', 'notification_email': '',
+                'city': 'Kraków', 'street': 'Warszawska', 'building': '24', 'apartment': '', 'postal_code': '31-155',
+                'diploma': '', 'average': '',
+                'exam_level': ['basic', 'extended'],
+                'exam_subject': ['matematyka', 'matematyka'],
+                'exam_value': ['100', '100'],
+            })
+        self.assertEqual(ok_save.status_code, 302)
+        self.assertIsNotNone(Residence.objects.get(user=real_user).latitude)
+        self.assertEqual(real_user.exam_results.count(), 2)
+
+        # 3. /sync dostarcza dane powiadomienia toast i aktualizuje bazowe rev/unread bez żółtego paska „Odśwież teraz”
+        Notification.objects.create(user=real_user, title='Wyniki tury 1', message='Informatyka: Zakwalifikowany.')
+        sync_resp = client.get('/sync?rev=0&unread=0', HTTP_HX_REQUEST='true')
+        self.assertEqual(sync_resp.status_code, 200)
+        self.assertContains(sync_resp, 'data-sync-new-unread="1"')
+        self.assertContains(sync_resp, 'Wyniki tury 1')
+        self.assertNotContains(sync_resp, 'Zakończ bieżącą edycję')
+
+        # 4. Przejście etapu („Wykonaj następny etap”) z realnym kandydatem: blokuje dopóki zgłoszenie czeka na ocenę,
+        # a po ręcznym zatwierdzeniu pozwala przejść do kolejnego etapu i publikuje wyniki bez auto-potwierdzania konta spoza demo.
+        campaign = services.current_campaign()
+        offer = Offer.objects.filter(campaign=campaign, degree='I', program__name='Informatyka', mode='S').first()
+        self.assertIsNotNone(offer)
+        self.assertEqual(client.post('/profil/zdjecie', {'file': SimpleUploadedFile('p.png', _png_bytes(240, 240, (20, 60, 120)), content_type='image/png')}).status_code, 302)
+        self.assertEqual(client.post('/profil/dokument', {'kind': 'education', 'file': SimpleUploadedFile('matura.pdf', _pdf_bytes(), content_type='application/pdf')}).status_code, 302)
+        app = services.create_application(real_user, offer.id)
+        client.post(f'/zgloszenia/{app.id}', {'op': 'upload_fee', 'file': SimpleUploadedFile('oplata.pdf', _pdf_bytes(), content_type='application/pdf')})
+        services.submit(real_user, app.id)
+
+        admin = self._api_admin()
+        blocked = admin.post('/api/action', {'action': 'demo_scenario', 'campaign_id': campaign.id, 'scenario': 'step'}, format='json')
+        self.assertEqual(blocked.status_code, 400)
+        self.assertIn('Marcin Tester', str(blocked.data))
+
+        # Po ręcznym zatwierdzeniu zgłoszenia przez komisję scenariusz przechodzi dalej i publikuje listę z realnym kandydatem
+        commission = User.objects.get(email='komisja@demo.local')
+        services.review(commission, app.id, {'decision': 'verify', 'payment_matches': True, 'photo_approved': True})
+        step_ok = admin.post('/api/action', {'action': 'demo_scenario', 'campaign_id': campaign.id, 'scenario': 'step'}, format='json')
+        self.assertEqual(step_ok.status_code, 200)
+        app.refresh_from_db()
+        self.assertEqual(app.status, 'qualified')
+        self.assertTrue(Notification.objects.filter(user=real_user, title='Opublikowano wyniki').exists())
+
+    def test_audit_package_1_and_2_hardening_and_ux(self):
+        """Weryfikuje EXIF Pillow, walidację dyplomu PG/II, zachowanie portfolio_url, blokadę draft, idempotentny submit, stale Bearer i ScoreCard."""
+        from PIL import Image
+        # 1. EXIF zostaje w 100% usunięty ze zdjęcia kandydata przez Pillow (N03)
+        cand_web, _ = self._web_login('kandydat@demo.local')
+        img = Image.new('RGB', (240, 240), (30, 80, 140))
+        exif = img.getexif()
+        exif[271] = 'SecretCameraMake'
+        exif[272] = 'SecretCameraModel'
+        buf = BytesIO()
+        img.save(buf, format='JPEG', exif=exif.tobytes())
+        up = cand_web.post('/profil/zdjecie', {'file': SimpleUploadedFile('exif_test.jpg', buf.getvalue(), content_type='image/jpeg')})
+        self.assertEqual(up.status_code, 302)
+        latest_photo = ProfilePhoto.objects.filter(user__email='kandydat@demo.local').order_by('-version').first()
+        with latest_photo.file.open('rb') as stream:
+            with Image.open(stream) as saved_img:
+                self.assertEqual(len(saved_img.getexif()), 0)
+
+        # 2. Walidacja tytułu dyplomu odrzuca tytuły średnie („technik”, „matura”, „technik inżynierii”) i akceptuje „inż”
+        for bad_title in ('technik informatyk', 'matura', 'technik inżynierii'):
+            bad_diploma = cand_web.post('/profil', {
+                'op': 'save', 'first_name': 'Anna', 'last_name': 'Nowak',
+                'phone': '500600700', 'portfolio_url': 'https://github.com/anna-profile', 'notification_email': '',
+                'city': 'Kraków', 'street': 'Warszawska', 'building': '24', 'apartment': '', 'postal_code': '31-155',
+                'diploma': bad_title, 'average': '4.50',
+            })
+            self.assertEqual(bad_diploma.status_code, 200)
+            self.assertContains(bad_diploma, 'co najmniej I stopnia')
+        ok_diploma = cand_web.post('/profil', {
+            'op': 'save', 'first_name': 'Anna', 'last_name': 'Nowak',
+            'phone': '500600700', 'portfolio_url': 'https://github.com/anna-profile', 'notification_email': '',
+            'city': 'Kraków', 'street': 'Warszawska', 'building': '24', 'apartment': '', 'postal_code': '31-155',
+            'diploma': 'inż', 'average': '4.50',
+            'exam_level': ['basic', 'extended', 'extended'],
+            'exam_subject': ['matematyka', 'matematyka', 'informatyka'],
+            'exam_value': ['90', '80', '85'],
+        })
+        self.assertEqual(ok_diploma.status_code, 302)
+
+        # 3. Indywidualny portfolio_url zgłoszenia nie jest nadpisywany linkiem z profilu + blokada draft dla komisji + idempotentny podwójny submit
+        anna = User.objects.get(email='kandydat@demo.local')
+        CandidateContact.objects.filter(user=anna).update(portfolio_url='https://github.com/anna-profile')
+        port_offer = Offer.objects.filter(campaign=services.current_campaign(), degree='I', portfolio_required=True).exclude(applications__candidate=anna).first()
+        self.assertIsNotNone(port_offer)
+        draft_app = services.create_application(anna, port_offer.id)
+        fee_doc = api_views.save_application_document_upload(anna, draft_app.id, 'fee', SimpleUploadedFile('fee.pdf', _pdf_bytes(), content_type='application/pdf'))
+        api_views.save_profile_document_upload(anna, 'portfolio', SimpleUploadedFile('portfolio.pdf', _pdf_bytes(), content_type='application/pdf'))
+        api_views.save_profile_document_upload(anna, 'bonus', SimpleUploadedFile('bonus.pdf', _pdf_bytes(), content_type='application/pdf'))
+        comm_web, _ = self._web_login('komisja@demo.local')
+        self.assertEqual(comm_web.get(f'/komisja/weryfikacja/{draft_app.id}').status_code, 403)
+        self.assertEqual(comm_web.get(f'/komisja/korekta/{draft_app.id}').status_code, 403)
+        self.assertEqual(comm_web.get(f'/pliki/dokument/{fee_doc.id}').status_code, 403)
+        self.assertNotContains(comm_web.get('/komisja/weryfikacja?status=draft'), f'/komisja/weryfikacja/{draft_app.id}')
+
+        # Pierwsze i drugie (idempotentne) złożenie przez portal webowy zachowuje indywidualny link portfolio
+        sub1 = cand_web.post(f'/zgloszenia/{draft_app.id}', {
+            'op': 'submit', 'portfolio_url': 'https://github.com/anna-arch-custom', 'bonus_claimed': 'on',
+        })
+        self.assertEqual(sub1.status_code, 302)
+        draft_app.refresh_from_db()
+        self.assertEqual(draft_app.status, 'submitted')
+        self.assertEqual(draft_app.portfolio_url, 'https://github.com/anna-arch-custom')
+        sub2 = cand_web.post(f'/zgloszenia/{draft_app.id}', {
+            'op': 'submit', 'portfolio_url': 'https://github.com/anna-arch-custom', 'bonus_claimed': 'on',
+        }, follow=True)
+        self.assertEqual(sub2.status_code, 200)
+        self.assertContains(sub2, 'Zgłoszenie zostało złożone')
+
+        # Webowy ScoreCard pokazuje rozbicie składników (M / P1 / P2 / D) i zapisany link portfolio po złożeniu
+        detail = cand_web.get(f'/zgloszenia/{draft_app.id}')
+        self.assertContains(detail, 'M (matematyka podst.)')
+        self.assertContains(detail, 'Premia D')
+        self.assertContains(detail, 'https://github.com/anna-arch-custom')
+        # Widok weryfikacji komisji wyświetla tytuły katalogu premii D
+        review_page = comm_web.get(f'/komisja/weryfikacja/{draft_app.id}')
+        self.assertEqual(review_page.status_code, 200)
+        self.assertContains(review_page, '30 pkt — Laureat etapu wojewódzkiego')
+
+        # 4. Wszystkie publiczne trasy AllowAny akceptują żądanie nawet ze starym nagłówkiem Authorization: Bearer
+        stale_api = APIClient()
+        stale_api.credentials(HTTP_AUTHORIZATION='Bearer stale-expired-token-123')
+        for public_path in ('/api/health', '/api/catalog', '/api/thresholds', '/api/lecturers', '/api/editorial'):
+            self.assertEqual(stale_api.get(public_path).status_code, 200, public_path)
+        self.assertEqual(stale_api.post('/api/login', {'email': 'admin@demo.local', 'password': self.demo_pw}, format='json').status_code, 200)
+
+        # 5. Menu gościa ma działający Harmonogram (200), a strona logowania informuje o aplikacji desktopowej
+        guest = Client()
+        self.assertContains(guest.get('/odkryj'), '/harmonogram')
+        self.assertEqual(guest.get('/harmonogram').status_code, 200)
+        self.assertContains(guest.get('/logowanie'), 'aplikacji desktopowej')

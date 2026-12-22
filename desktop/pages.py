@@ -617,7 +617,7 @@ class WorkspacePages:
 
         if c['demo'] and values and not c['closed']:
             l.addWidget(label(values[0][0], 15, NAVY, True, True))
-            l.addWidget(label('W trybie automatycznym serwer ocenia dokumenty demo, publikuje listy i potwierdza miejsca w odpowiednich terminach.', 13, MUTED, wrap=True))
+            l.addWidget(label('W trybie automatycznym serwer ocenia dokumenty demo, publikuje gotowe listy i potwierdza miejsca kont demo. Zgłoszenia spoza kont demo komisja ocenia ręcznie, a kandydaci sami potwierdzają miejsce.', 13, MUTED, wrap=True))
             l.addWidget(button('Wykonaj następny etap', lambda: play('step')))
             l.addWidget(label('Ustawienie zegara naboru', 13, MUTED, True))
             target = combo(values, 'Etap naboru')

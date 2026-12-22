@@ -15,7 +15,10 @@
       <div>
         <div class="btn-row" style="margin-bottom:6px;">
           <span class="chip chip-{{ app.tone }}">{{ app.status_label }}</span>
-          <span class="chip chip-muted">{{ app.degree }} · {{ app.mode }} · tura {{ app.round }}</span>
+          <span class="chip chip-muted">{% if app.degree == 'PG' %}Studia podyplomowe{% else %}{{ app.degree }} stopień{% endif %} · {{ app.mode }} · tura {{ app.round }}</span>
+          {% if offer.tuition_per_semester %}
+            <span class="chip chip-muted">Czesne: {{ offer.tuition_per_semester }} zł / sem.</span>
+          {% endif %}
           <span class="chip {% if app.photo_approved %}chip-teal{% elif app.photo %}chip-warn{% else %}chip-muted{% endif %}">
             {% if app.photo_approved %}Zdjęcie zaakceptowane{% elif app.photo %}Zdjęcie do akceptacji{% else %}Brak zdjęcia w profilu{% endif %}
           </span>
@@ -57,6 +60,21 @@
   <div class="card">
     <h2 class="card-title">Dokumenty zgłoszenia</h2>
     <p class="card-subtitle">Dokumenty z profilu podpinają się automatycznie przy złożeniu; potwierdzenie przelewu należy do tego zgłoszenia.</p>
+    {% if editable %}
+      <div class="card card-tight" style="background:#F7FAFE; border-color:#D3E3F5; margin-bottom:12px;" x-data="{ copied: false }">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap;">
+          <div style="font-size:12.5px; color:var(--pk-text); line-height:1.5;">
+            <strong style="color:var(--pk-navy); display:block; margin-bottom:2px;">Dane do przelewu (demonstracyjne)</strong>
+            <span>Kwota: <strong>{{ app.fee }} zł</strong> · Odbiorca: <strong>Politechnika Krakowska (konto demo)</strong></span><br>
+            <span>Tytuł przelewu: <code>Rekrutacja PK / {{ app.public_id|slice:":8"|upper }}</code></span>
+          </div>
+          <button type="button" class="btn btn-secondary btn-xs"
+                  @click="navigator.clipboard && navigator.clipboard.writeText('Rekrutacja PK / {{ app.public_id|slice:":8"|upper }}'); copied = true; setTimeout(() => copied = false, 2000);">
+            <span x-text="copied ? 'Skopiowano ✓' : 'Kopiuj tytuł'"></span>
+          </button>
+        </div>
+      </div>
+    {% endif %}
     {% for row in doc_rows %}
       <div class="doc-row">
         <div style="min-width:0; flex:1;">
@@ -118,16 +136,69 @@
           </span>
         </div>
         <div style="font-size:24px; font-weight:800; color:var(--pk-navy);">
-          Miejsce {{ app.result.rank }} · {% if app.result.score %}{{ app.result.score }}{% else %}kolejność zgłoszeń{% endif %}
+          Miejsce {{ app.result.rank }} · {% if app.degree == 'II' and app.result.score %}średnia {{ app.result.score }}{% elif app.result.score %}{{ app.result.score }} pkt{% else %}kolejność zgłoszeń{% endif %}
         </div>
+        {% if app.result.explanation.policy %}
+          <div class="field-hint" style="margin-top:3px;">Wersja reguł: <strong>{{ app.result.explanation.policy }}</strong></div>
+        {% endif %}
         {% if app.result.explanation.formula %}
-          <div class="field-hint" style="margin-top:4px;">Wzór: <code>{{ app.result.explanation.formula }}</code></div>
+          <div class="field-hint" style="margin-top:3px;">Wzór: <code>{{ app.result.explanation.formula }}</code></div>
+        {% endif %}
+        {% if app.degree == 'I' and app.result.explanation.M %}
+          <div class="score-grid">
+            <div class="score-pill"><span>M (matematyka podst.)</span><strong>{{ app.result.explanation.M }}</strong></div>
+            <div class="score-pill"><span>P1 ({{ app.input.P1_source|default:"przedmiot 1" }})</span><strong>{{ app.result.explanation.P1 }}</strong></div>
+            <div class="score-pill">
+              <span>P2 ({{ app.input.P2_source|default:"przedmiot 2" }})</span>
+              <strong>{{ app.result.explanation.P2 }}{% if app.result.explanation.P2_before_portfolio and app.result.explanation.P2 != app.result.explanation.P2_before_portfolio %} <small style="font-weight:500; color:var(--pk-teal);">(portfolio: {{ app.result.explanation.P2_before_portfolio }} → 100)</small>{% endif %}</strong>
+            </div>
+            <div class="score-pill"><span>Premia D</span><strong>{{ app.result.explanation.D|default:"0" }}</strong></div>
+          </div>
+        {% elif app.degree == 'II' and app.result.explanation.average %}
+          <div class="score-grid">
+            <div class="score-pill"><span>Średnia I stopnia</span><strong>{{ app.result.explanation.average }}</strong></div>
+            <div class="score-pill"><span>Tytuł dyplomu</span><strong>{{ app.input.diploma|default:"—" }}</strong></div>
+          </div>
+        {% elif app.degree == 'PG' %}
+          <div class="score-grid">
+            <div class="score-pill"><span>Tytuł dyplomu</span><strong>{{ app.input.diploma|default:"—" }}</strong></div>
+            <div class="score-pill"><span>Czas złożenia</span><strong>{{ app.submitted_fmt }}</strong></div>
+          </div>
         {% endif %}
       </div>
     {% elif app.preview %}
-      <div class="card card-tight" style="background:#F8FAFD; margin-bottom:14px;">
-        <div class="field-hint">Podgląd punktacji ze złożonych danych</div>
-        <div style="font-size:18px; font-weight:700; color:var(--pk-navy);">{{ app.preview.formula|default:"Obliczany według regulaminu oferty" }}</div>
+      <div class="card card-tight" style="background:#F8FAFD; border-color:#DCE7F4; margin-bottom:14px;">
+        <div class="btn-row" style="justify-content:space-between; margin-bottom:4px;">
+          <span class="field-hint">Podgląd punktacji ze złożonych danych</span>
+          {% if app.preview.policy %}<span class="chip chip-muted">{{ app.preview.policy }}</span>{% endif %}
+        </div>
+        <div style="font-size:21px; font-weight:800; color:var(--pk-navy);">
+          {% if app.degree == 'II' and app.preview.score %}Średnia {{ app.preview.score }}{% elif app.preview.score %}{{ app.preview.score }} pkt{% else %}Kolejność kompletnych zgłoszeń{% endif %}
+        </div>
+        {% if app.preview.formula %}
+          <div class="field-hint" style="margin-top:3px;">Wzór: <code>{{ app.preview.formula }}</code></div>
+        {% endif %}
+        {% if app.degree == 'I' and app.preview.M %}
+          <div class="score-grid">
+            <div class="score-pill"><span>M (matematyka podst.)</span><strong>{{ app.preview.M }}</strong></div>
+            <div class="score-pill"><span>P1 ({{ app.input.P1_source|default:"przedmiot 1" }})</span><strong>{{ app.preview.P1 }}</strong></div>
+            <div class="score-pill">
+              <span>P2 ({{ app.input.P2_source|default:"przedmiot 2" }})</span>
+              <strong>{{ app.preview.P2 }}{% if app.preview.P2_before_portfolio and app.preview.P2 != app.preview.P2_before_portfolio %} <small style="font-weight:500; color:var(--pk-teal);">(portfolio: {{ app.preview.P2_before_portfolio }} → 100)</small>{% endif %}</strong>
+            </div>
+            <div class="score-pill"><span>Premia D</span><strong>{{ app.preview.D|default:"0" }}</strong></div>
+          </div>
+        {% elif app.degree == 'II' and app.preview.average %}
+          <div class="score-grid">
+            <div class="score-pill"><span>Średnia I stopnia</span><strong>{{ app.preview.average }}</strong></div>
+            <div class="score-pill"><span>Tytuł dyplomu</span><strong>{{ app.input.diploma|default:"—" }}</strong></div>
+          </div>
+        {% elif app.degree == 'PG' %}
+          <div class="score-grid">
+            <div class="score-pill"><span>Tytuł dyplomu</span><strong>{{ app.input.diploma|default:"—" }}</strong></div>
+            <div class="score-pill"><span>Czas złożenia</span><strong>{{ app.submitted_fmt }}</strong></div>
+          </div>
+        {% endif %}
       </div>
     {% endif %}
 
@@ -152,6 +223,13 @@
           <button type="submit" name="op" value="submit" class="btn">Złóż zgłoszenie do komisji →</button>
         </div>
       </form>
+    {% elif app.portfolio_url %}
+      <div class="card card-tight" style="background:#F8FAFD; border-color:#DCE7F4; margin-bottom:12px;">
+        <div class="field-hint">Zapisany link do portfolio</div>
+        <div style="margin-top:4px; word-break:break-all;">
+          <a href="{{ app.portfolio_url }}" target="_blank" rel="noopener noreferrer">{{ app.portfolio_url }} ↗</a>
+        </div>
+      </div>
     {% endif %}
 
     <div class="btn-row" style="margin-top:16px;">

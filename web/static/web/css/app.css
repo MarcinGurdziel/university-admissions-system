@@ -557,3 +557,105 @@ tbody tr:hover { background: #E8F1FD; }
   .tl-lbl-name, .tl-lbl-date { white-space: normal; font-size: 11px; }
   .tl-note { justify-content: flex-start; font-size: 11.5px; }
 }
+
+/* Karta harmonogramu, wiersz wyników matury i rozbicie punktacji (ScoreCard F12) */
+.card-timeline { padding: 26px 28px; }
+.exam-row {
+  display: grid;
+  grid-template-columns: 126px 1fr 78px 36px;
+  gap: 8px;
+  margin-bottom: 8px;
+  align-items: center;
+}
+.score-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+.score-pill {
+  background: #FFFFFF;
+  border: 1px solid #D9E5F2;
+  border-radius: 8px;
+  padding: 7px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.score-pill span { font-size: 11px; color: var(--pk-muted); }
+.score-pill strong { font-size: 14px; color: var(--pk-navy); }
+
+/* Powiadomienia typu toast (nieinwazyjna sygnalizacja zmian i nowych wiadomości N08 / F17) */
+.pk-toast-stack {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 360px;
+  max-width: calc(100vw - 24px);
+  pointer-events: none;
+}
+.pk-toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  background: #FFFFFF;
+  border: 1px solid var(--pk-border);
+  border-left: 4px solid var(--pk-navy);
+  border-radius: 12px;
+  padding: 13px 14px;
+  box-shadow: 0 10px 28px rgba(6, 43, 85, 0.16);
+}
+.pk-toast-icon {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: #EEF5FC;
+  color: var(--pk-navy);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.pk-toast-content { flex: 1; min-width: 0; }
+.pk-toast-title { font-size: 13.5px; font-weight: 700; color: var(--pk-navy); margin-bottom: 3px; }
+.pk-toast-body { font-size: 12.5px; color: var(--pk-muted); line-height: 1.45; word-break: break-word; }
+.pk-toast-action {
+  display: inline-block;
+  margin-top: 7px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--pk-navy);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.pk-toast-close {
+  flex-shrink: 0;
+  border: 0;
+  background: transparent;
+  color: var(--pk-muted);
+  font-size: 14px;
+  line-height: 1;
+  padding: 2px 4px;
+  cursor: pointer;
+}
+
+@media (max-width: 640px) {
+  .card-timeline { padding: 16px; }
+  .exam-row { grid-template-columns: 1fr 82px 38px; gap: 6px; }
+  .exam-row .exam-level { grid-column: 1 / -1; }
+  .field input, .field select, .field textarea, .inline-input { font-size: 16px; }
+  .pk-toast-stack { left: 12px; right: 12px; bottom: 12px; width: auto; }
+}
+
+@media (max-width: 480px) {
+  .user-menu-name { display: none; }
+}
+.pk-toast-close:hover { color: var(--pk-navy); }

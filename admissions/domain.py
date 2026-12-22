@@ -2,6 +2,35 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
+import re
+
+
+_HIGHER_DIPLOMA_RE = re.compile(
+    r'(?:^|[\s,;(/-])(?:'
+    r'inżynier\w*|inzynier\w*|inż\.?|inz\.?|'
+    r'licencjat\w*|lic\.?|'
+    r'magister\w*|magistra|mgr\.?|'
+    r'lekarz\w*|lek\.?|'
+    r'doktor\w*|dr\.?|profesor\w*|prof\.?|'
+    r'bachelor\w*|master\w*|engineer\w*|'
+    r'b\.?\s?sc\.?|b\.?\s?eng\.?|m\.?\s?sc\.?|m\.?\s?eng\.?|b\.?\s?a\.?|m\.?\s?a\.?|ph\.?\s?d\.?|mba|llm'
+    r')(?=$|[\s,;)/-])',
+    re.IGNORECASE,
+)
+_NON_HIGHER_DIPLOMA_RE = re.compile(
+    r'\b(?:technik\w*|matur\w*|liceum|liceal\w*|świadectw\w*|swiadectw\w*|średni\w*|sredni\w*|podstawow\w*|gimnazj\w*|dojrzałośc\w*|dojrzalosc\w*)\b',
+    re.IGNORECASE,
+)
+
+
+def valid_higher_diploma_title(title):
+    """Sprawdza, czy tytuł zawodowy oznacza ukończenie studiów wyższych co najmniej I stopnia (F10)."""
+    text = ' '.join(str(title or '').split())
+    if not text or len(text) > 120:
+        return False
+    if _NON_HIGHER_DIPLOMA_RE.search(text):
+        return False
+    return bool(_HIGHER_DIPLOMA_RE.search(text))
 
 
 class RuleError(ValueError):
@@ -65,10 +94,10 @@ class MasterStrategy(AdmissionStrategy):
 
 
 class PostgraduateStrategy(AdmissionStrategy):
-    """Kwalifikacja na studia podyplomowe: wymaga dyplomu, bez punktacji (decyduje kolejność zgłoszeń)."""
+    """Kwalifikacja na studia podyplomowe: wymaga dyplomu co najmniej I stopnia, bez punktacji (decyduje kolejność zgłoszeń)."""
     def calculate(self, data):
-        if not data.get('diploma'):
-            raise RuleError('Wymagany jest dyplom ukończenia co najmniej studiów I stopnia.')
+        if not valid_higher_diploma_title(data.get('diploma')):
+            raise RuleError('Wymagany jest dyplom ukończenia co najmniej studiów I stopnia (np. inżynier, licencjat, magister).')
         return Result(None, {'policy': 'Kolejność kompletnych zgłoszeń 2027.1', 'submitted_at': data.get('submitted_at')})
 
 

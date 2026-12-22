@@ -1,5 +1,7 @@
 """Widoki publiczne, dla gości, uwierzytelniania (logowanie, rejestracja, odzyskiwanie) oraz bezpieczeństwa (2FA/TOTP)."""
 import secrets
+import time
+from urllib.parse import urlsplit
 import pyotp
 from django.contrib.auth import authenticate
 from django.contrib.auth.hashers import check_password, make_password
@@ -28,6 +30,20 @@ from .helpers import (
 
 def _safe_next(request, default):
     return safe_redirect_target(request, request.POST.get('next') or request.GET.get('next'), default)
+
+
+def _safe_next_for_role(request, role, default):
+    """Zwraca bezpieczny adres powrotu dopasowany do roli zalogowanego użytkownika (chroni przed 403 po zmianie konta)."""
+    target = _safe_next(request, default)
+    path = urlsplit(target).path
+    if role == 'candidate' and path.startswith('/komisja'):
+        return default
+    if role == 'commission' and (
+        path in ('/pulpit', '/profil', '/zgloszenia', '/akademiki', '/powiadomienia')
+        or path.startswith('/zgloszenia/')
+    ):
+        return default
+    return target
 
 
 @web_view()
@@ -87,7 +103,7 @@ def login_view(request):
                             api_views.check_totp(locked, code)
                             token = issue_session(locked)
                         default_dest = '/komisja/pulpit' if locked.role == 'commission' else '/pulpit'
-                        response = redirect(_safe_next(request, default_dest))
+                        response = redirect(_safe_next_for_role(request, locked.role, default_dest))
                         set_session_cookie(response, token, request)
                         return set_flash(response, f'Zalogowano jako {locked.first_name} {locked.last_name}.', 'success', request)
                     except Exception as exc:
@@ -108,7 +124,7 @@ def login_view(request):
                         api_views.check_totp(locked, code)
                         token = issue_session(locked)
                     default_dest = '/komisja/pulpit' if locked.role == 'commission' else '/pulpit'
-                    response = redirect(_safe_next(request, default_dest))
+                    response = redirect(_safe_next_for_role(request, locked.role, default_dest))
                     set_session_cookie(response, token, request)
                     return set_flash(response, f'Zalogowano jako {locked.first_name} {locked.last_name}.', 'success', request)
                 except Exception as exc:
@@ -116,7 +132,7 @@ def login_view(request):
     return render(request, 'web/login.html', {
         'error': error,
         'email': email_val,
-        'next': safe_redirect_target(request, request.GET.get('next', ''), ''),
+        'next': safe_redirect_target(request, request.POST.get('next') or request.GET.get('next', ''), ''),
         'demo_accounts': demo_list,
     })
 
@@ -250,10 +266,11 @@ def security_view(request):
                         pending_qr = make_qr_svg(uri)
                     elif op == 'enable':
                         code = request.POST.get('code', '').strip()
-                        if not locked.totp_pending or not pyotp.TOTP(locked.totp_pending).verify(code):
+                        if not locked.totp_pending or not pyotp.TOTP(locked.totp_pending).verify(code, valid_window=0):
                             raise DjangoValidationError('Niepoprawny kod. Zeskanuj kod QR lub dodaj klucz do aplikacji uwierzytelniającej.')
                         new_recovery = secrets.token_hex(16)
                         locked.totp_secret, locked.totp_pending = locked.totp_pending, ''
+                        locked.totp_last_step = int(time.time()) // 30
                         locked.recovery_hash = make_password(new_recovery)
                         locked.save()
                         services.audit(locked, 'account.totp_enabled', locked.id)
@@ -263,8 +280,9 @@ def security_view(request):
                         code = request.POST.get('code', '').strip()
                         if not locked.check_password(password):
                             raise DjangoValidationError('Podaj poprawne hasło do konta.')
-                        if not locked.totp_secret or not pyotp.TOTP(locked.totp_secret).verify(code, valid_window=0):
-                            raise DjangoValidationError('Podaj aktualny kod 6-cyfrowy z aplikacji Authenticator.')
+                        if not locked.totp_secret:
+                            raise DjangoValidationError('Weryfikacja dwuetapowa nie jest włączona.')
+                        api_views.check_totp(locked, code)
                         locked.totp_secret = locked.totp_pending = ''
                         locked.totp_last_step = 0
                         locked.save(update_fields=['totp_secret', 'totp_pending', 'totp_last_step'])
@@ -443,7 +461,7 @@ def thresholds_view(request):
     return render(request, 'web/thresholds.html', ctx)
 
 
-@web_view(roles=('candidate', 'commission'))
+@web_view()
 def timeline_view(request):
     """Graficzny harmonogram tur rekrutacji wyliczający procentowe odcinki zapisów, wyników i aktualnego czasu."""
     from django.utils import timezone as dj_tz

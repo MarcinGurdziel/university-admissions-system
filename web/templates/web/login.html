@@ -4,7 +4,7 @@
 <div x-data="{ email: '{{ email|escapejs }}', password: '', show2fa: {% if 'kod' in error|lower or 'dwuetap' in error|lower %}true{% else %}false{% endif %} }">
   <span class="chip" style="letter-spacing:0.06em;">REKRUTACJA NA STUDIA</span>
   <h2 style="margin:12px 0 4px; font-size:28px; color:var(--pk-text); font-weight:700;">Dobrze Cię widzieć</h2>
-  <p class="card-subtitle" style="margin-bottom:18px;">Zaloguj się, aby zarządzać zgłoszeniem lub pracą komisji rekrutacyjnej.</p>
+  <p class="card-subtitle" style="margin-bottom:18px;">Zaloguj się jako kandydat lub członek komisji rekrutacyjnej (administratorzy korzystają z aplikacji desktopowej).</p>
 
   {% if error %}
     <div class="alert alert-error" role="alert">{{ error }}</div>

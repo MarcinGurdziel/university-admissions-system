@@ -28,7 +28,7 @@
       <div style="font-size:23px; font-weight:800; color:var(--pk-navy);">{{ app.candidate }}</div>
       <div style="font-size:15px; font-weight:700; color:var(--pk-muted);">Nr albumu: {{ app.student_number }}</div>
       <div style="font-size:16px; font-weight:700; color:var(--pk-navy); margin-top:4px;">{{ app.name }}</div>
-      <div style="font-size:13px; color:var(--pk-muted);">{{ app.degree }} stopień · {{ app.mode }}</div>
+      <div style="font-size:13px; color:var(--pk-muted);">{% if app.degree == 'PG' %}Studia podyplomowe{% else %}{{ app.degree }} stopień{% endif %} · {{ app.mode }}</div>
       {% if app.card_valid_until %}
         <div style="margin-top:8px; font-size:14px; font-weight:700; color:var(--pk-teal);">
           Ważność od {{ app.card_valid_from_fmt }} do {{ app.card_valid_until_fmt }}

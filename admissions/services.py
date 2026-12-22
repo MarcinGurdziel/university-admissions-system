@@ -160,9 +160,10 @@ def input_snapshot(app):
                     P1_source=unique[0].subject, P2_source=unique[1].subject if len(unique) > 1 else 'brak',
                     exams=[{'subject': e.subject, 'level': e.level, 'value': str(e.value)} for e in exams])
     else:
+        from .domain import valid_higher_diploma_title
         diploma = Diploma.objects.filter(user=user).first()
-        if not diploma or not diploma.title.strip():
-            raise ValidationError('Podaj tytuł uzyskany po ukończeniu studiów co najmniej I stopnia.')
+        if not diploma or not valid_higher_diploma_title(diploma.title):
+            raise ValidationError('Podaj tytuł uzyskany po ukończeniu studiów co najmniej I stopnia (np. inżynier, licencjat, magister).')
         base['diploma'] = diploma.title
         if offer.degree == 'II':
             average = AcademicAverage.objects.filter(user=user).first()
@@ -579,7 +580,7 @@ def take_oath(user, app_id, accepted):
     if problem:
         raise ValidationError(problem)
     app.oath_photo = photo
-    app.sworn_at = timezone.now()
+    app.sworn_at = app.offer.campaign.now()
     app.student_number = f'PK-DEMO-{app.offer.campaign.start.year}-{app.id:06}'
     app.save(update_fields=['sworn_at', 'student_number', 'oath_photo'])
     audit(user, 'enrollment.oath', app.public_id, text=OATH_TEXT, student_number=app.student_number)

@@ -26,6 +26,7 @@ def fixed_totp(test):
         moment = 1800000010
         verify = pyotp.TOTP.verify
         with patch('admissions.api.time.time', return_value=moment), \
+             patch('web.views_public.time.time', return_value=moment), \
              patch.object(pyotp.TOTP, 'now', lambda self: self.at(moment)), \
              patch.object(pyotp.TOTP, 'verify', lambda self, otp, for_time=None, valid_window=0: verify(self, otp, datetime.fromtimestamp(moment), valid_window)):
             return test(*args, **kwargs)
@@ -319,19 +320,35 @@ class WorkflowTests(Fixture, TestCase):
                         {'action': 'save_draft', 'id': 1, 'bonus_claimed': 'false'}]:
             self.assertEqual(self.client.post('/api/action', payload, format='json').status_code, 400)
 
-    @fixed_totp
     def test_totp_login_and_replay_protection(self):
         import pyotp
-        result = self.client.post('/api/action', {'action': 'totp_setup'}, format='json')
-        code = pyotp.TOTP(result.json()['secret']).now()
-        enabled = self.client.post('/api/action', {'action': 'totp_enable', 'code': code}, format='json')
-        self.assertEqual(enabled.status_code, 200)
-        anonymous = APIClient()
-        payload = {'email': self.candidate.email, 'password': 'Testing-pass-983'}
-        self.assertEqual(anonymous.post('/api/login', payload, format='json').status_code, 400)
-        payload['code'] = code
-        self.assertEqual(anonymous.post('/api/login', payload, format='json').status_code, 200)
-        self.assertEqual(anonymous.post('/api/login', payload, format='json').status_code, 400)
+        from datetime import datetime
+        clock = [1800000010]
+        verify = pyotp.TOTP.verify
+        with patch('admissions.api.time.time', side_effect=lambda: clock[0]), \
+             patch.object(pyotp.TOTP, 'now', lambda self: self.at(clock[0])), \
+             patch.object(pyotp.TOTP, 'verify', lambda self, otp, for_time=None, valid_window=0: verify(self, otp, datetime.fromtimestamp(clock[0]), valid_window)):
+            result = self.client.post('/api/action', {'action': 'totp_setup'}, format='json')
+            totp = pyotp.TOTP(result.json()['secret'])
+            enable_code = totp.now()
+            enabled = self.client.post('/api/action', {'action': 'totp_enable', 'code': enable_code}, format='json')
+            self.assertEqual(enabled.status_code, 200)
+            anonymous = APIClient()
+            payload = {'email': self.candidate.email, 'password': 'Testing-pass-983'}
+            self.assertEqual(anonymous.post('/api/login', payload, format='json').status_code, 400)
+            # Kod zużyty do aktywacji TOTP nie może zostać ponownie użyty do logowania w tym samym oknie 30 s
+            payload['code'] = enable_code
+            self.assertEqual(anonymous.post('/api/login', payload, format='json').status_code, 400)
+            # W kolejnym oknie (+30 s) logowanie przechodzi, a powtórzenie w tym samym oknie (login lub disable) jest odrzucane
+            clock[0] += 30
+            login_code = totp.now()
+            payload['code'] = login_code
+            self.assertEqual(anonymous.post('/api/login', payload, format='json').status_code, 200)
+            self.assertEqual(anonymous.post('/api/login', payload, format='json').status_code, 400)
+            self.assertEqual(self.client.post('/api/action', {'action': 'totp_disable', 'password': 'Testing-pass-983', 'code': login_code}, format='json').status_code, 400)
+            # Dopiero świeży kod z kolejnego okna (+30 s) wyłącza TOTP
+            clock[0] += 30
+            self.assertEqual(self.client.post('/api/action', {'action': 'totp_disable', 'password': 'Testing-pass-983', 'code': totp.now()}, format='json').status_code, 200)
 
 
 class ConcurrencyTests(Fixture, TransactionTestCase):

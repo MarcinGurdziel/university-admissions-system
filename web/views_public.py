@@ -12,7 +12,7 @@ from django.db import transaction
 from django.shortcuts import redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
 
-from admissions import api as api_views, editorial, profiles, services
+from admissions import accounts, api as api_views, editorial, profiles, services
 from admissions.academic_staff import catalog as lecturers_catalog
 from admissions.auth import issue_session
 from admissions.content import IMAGES, krakow_credits
@@ -23,7 +23,7 @@ from .auth import (
     set_session_cookie, web_view,
 )
 from .helpers import (
-    DEGREES, MODES, catalog_offers, demo_accounts,
+    DEGREES, MODES, catalog_offers, demo_accounts, demo_password_value,
     error_text, faculty_list, fmt_dt, group_catalog, make_qr_svg, threshold_data,
 )
 
@@ -100,12 +100,15 @@ def login_view(request):
                     try:
                         with transaction.atomic():
                             locked = User.objects.select_for_update().get(pk=user.pk)
+                            if (not locked.is_active or locked.role not in WEB_ALLOWED_ROLES
+                                    or not locked.check_password(demo_password_value())):
+                                raise DjangoValidationError('Zaloguj się hasłem do tego konta.')
                             api_views.check_totp(locked, code)
                             token = issue_session(locked)
                         default_dest = '/komisja/pulpit' if locked.role == 'commission' else '/pulpit'
                         response = redirect(_safe_next_for_role(request, locked.role, default_dest))
                         set_session_cookie(response, token, request)
-                        return set_flash(response, f'Zalogowano jako {locked.first_name} {locked.last_name}.', 'success', request)
+                        return response
                     except Exception as exc:
                         error = error_text(exc)
         else:
@@ -121,12 +124,14 @@ def login_view(request):
                 try:
                     with transaction.atomic():
                         locked = User.objects.select_for_update().get(pk=user.pk)
+                        if not locked.is_active or locked.role not in WEB_ALLOWED_ROLES or locked.password != user.password:
+                            raise DjangoValidationError('Niepoprawny adres e-mail lub hasło.')
                         api_views.check_totp(locked, code)
                         token = issue_session(locked)
                     default_dest = '/komisja/pulpit' if locked.role == 'commission' else '/pulpit'
                     response = redirect(_safe_next_for_role(request, locked.role, default_dest))
                     set_session_cookie(response, token, request)
-                    return set_flash(response, f'Zalogowano jako {locked.first_name} {locked.last_name}.', 'success', request)
+                    return response
                 except Exception as exc:
                     error = error_text(exc)
     return render(request, 'web/login.html', {
@@ -201,7 +206,7 @@ def recover_view(request):
         else:
             try:
                 with transaction.atomic():
-                    user = User.objects.select_for_update().filter(email=email_val).first()
+                    user = User.objects.select_for_update().filter(email=email_val, is_active=True).first()
                     hashed = user.recovery_hash if user and user.recovery_hash else make_password(secrets.token_hex(16))
                     if not check_password(code, hashed) or not user:
                         raise DjangoValidationError('Adres e-mail lub kod odzyskiwania jest niepoprawny.')
@@ -254,8 +259,16 @@ def security_view(request):
             error = 'Zbyt wiele prób zmiany ustawień bezpieczeństwa. Poczekaj minutę i spróbuj ponownie.'
         else:
             try:
+                if op == 'change_password':
+                    accounts.change_password(
+                        user, request.web_session.pk, request.POST.get('current_password'), request.POST.get('new_password'),
+                        request.POST.get('confirmation'),
+                    )
+                    return redirect_with_flash('/bezpieczenstwo', 'Hasło zmienione. Pozostałe sesje zakończono.', 'success', request)
                 with transaction.atomic():
                     locked = User.objects.select_for_update().get(pk=user.pk)
+                    if not locked.is_active:
+                        raise DjangoValidationError('Sesja została zakończona.')
                     if op == 'setup':
                         if locked.totp_secret:
                             raise DjangoValidationError('Weryfikacja dwuetapowa jest już włączona.')

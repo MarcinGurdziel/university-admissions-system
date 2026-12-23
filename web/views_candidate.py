@@ -3,9 +3,10 @@ from html import escape
 from pathlib import Path
 from django.conf import settings
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Max
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 
 from admissions import api as api_views, editorial, housing, profiles, services
 from admissions.campus import WELCOME_NOTIFICATION, WELCOME_OATH_INSTRUCTION
@@ -23,6 +24,33 @@ from .helpers import (
     candidate_profile_context, catalog_offers, error_text, fmt_dt, fmt_km,
     single_application, user_applications,
 )
+from .notification_links import notice_link
+
+
+def _alternatives(app):
+    offer = app.offer
+    if (offer.degree != 'I' or offer.campaign.closed
+            or app.status not in ('submitted', 'correction', 'verified', 'qualified', 'waitlist')):
+        return []
+    professions = offer.allowed_professions.values('name')
+    applied = app.candidate.applications.filter(offer__campaign=offer.campaign).values('offer__program_id')
+    rows = (AllowedProfession.objects.filter(
+        name__in=professions, offer__campaign=offer.campaign, offer__degree=offer.degree,
+        offer__state='open',
+    ).exclude(offer__program_id__in=applied)
+        .values_list('offer__program_id', 'offer__program__name', 'offer__id', 'offer__mode', 'name')
+        .order_by('offer__program__name', '-offer__mode', 'offer__id', 'name'))
+    by_offer = {}
+    for program, name, ident, mode, qualification in rows:
+        item = by_offer.setdefault(ident, {'program': program, 'name': name, 'id': ident, 'mode': mode, 'shared': []})
+        item['shared'].append(qualification)
+    ranked = sorted(by_offer.values(), key=lambda o: (-len(o['shared']), o['name'].casefold(), o['mode'] != offer.mode))
+    result = {}
+    for item in ranked:
+        result.setdefault(item['program'], item)
+        if len(result) == 3:
+            break
+    return list(result.values())
 
 
 @web_view(roles=('candidate',))
@@ -84,6 +112,7 @@ def profile_view(request):
     campaign = selected_campaign(request)
     error = ''
     postal_suggestion = ''
+    bound = None
     if request.method == 'POST':
         op = request.POST.get('op', 'save')
         try:
@@ -100,6 +129,15 @@ def profile_view(request):
                 return redirect_with_flash('/profil', 'Uzupełniono demonstracyjne dane osobowe i adres.', 'success', request)
 
             address_payload = {k: request.POST.get(k, '').strip() for k in profiles.ADDRESS_FIELDS}
+            fields = ('first_name', 'last_name', 'phone', 'portfolio_url', 'notification_email', 'diploma', 'average')
+            exams = [
+                {'level': lvl.strip(), 'subject': subj.strip(), 'value': val.strip().replace(',', '.')}
+                for lvl, subj, val in zip(
+                    request.POST.getlist('exam_level'), request.POST.getlist('exam_subject'), request.POST.getlist('exam_value'),
+                ) if any(value.strip() for value in (lvl, subj, val))
+            ]
+            bound = {key: request.POST.get(key, '').strip() for key in fields}
+            bound.update(address=address_payload, exams=exams)
             address_vals = profiles.address_values(address_payload)
             existing_res = Residence.objects.filter(user=user).first()
             address_needs_geocode = (
@@ -126,16 +164,6 @@ def profile_view(request):
                     geocode_soft_error = True
 
             if not postal_suggestion:
-                levels = request.POST.getlist('exam_level')
-                subjects = request.POST.getlist('exam_subject')
-                values = request.POST.getlist('exam_value')
-                exams = []
-                for lvl, subj, val in zip(levels, subjects, values):
-                    lvl, subj, val = lvl.strip(), subj.strip(), val.strip().replace(',', '.')
-                    if not lvl and not subj and not val:
-                        continue
-                    exams.append({'level': lvl, 'subject': subj, 'value': val})
-
                 first = request.POST.get('first_name', '').strip()
                 last = request.POST.get('last_name', '').strip()
                 if not first or not last or max(len(first), len(last)) > 100:
@@ -205,6 +233,11 @@ def profile_view(request):
             error = error_text(exc)
 
     prof = candidate_profile_context(user)
+    prof.update(first_name=user.first_name, last_name=user.last_name)
+    if bound is not None:
+        if bound['address'] != prof['address']:
+            prof.update(located=False, distance=None)
+        prof.update(bound)
     exams_json = [{'level': e['level'], 'subject': e['subject'], 'value': str(e['value'])} for e in prof['exams']]
     return render(request, 'web/candidate/profile.html', {
         'active_nav': 'profile',
@@ -373,6 +406,7 @@ def application_detail_view(request, app_id):
         'can_withdraw': bool(app_data['status'] not in ('withdrawn', 'canceled') and not app_data['sworn_at'] and not app_data['campaign_closed']),
         'doc_rows': doc_rows,
         'history_rows': history_rows,
+        'alternatives': _alternatives(app_obj),
         'oath_text': OATH_TEXT,
         'onboarding_links': {
             'plan': dept_plans.get(offer['faculty']) or ed_links['schedules'],
@@ -432,10 +466,16 @@ def notifications_view(request):
     """Lista powiadomień kandydata z bezpiecznym linkowaniem zaufanych adresów PK i oznaczaniem jako przeczytane."""
     user = request.web_user
     if request.method == 'POST':
+        ident = request.POST.get('notification_id', '')
+        if not (ident.isascii() and ident.isdigit() and len(ident) < 19):
+            return redirect('web-candidate-notifications')
+        notice = get_object_or_404(user.notifications, pk=int(ident))
         with transaction.atomic():
-            user.notifications.update(read=True)
-            services.audit(user, 'notifications.read', user.id)
-        return redirect_with_flash('/powiadomienia', 'Oznaczono wszystkie powiadomienia jako przeczytane.', 'info', request)
+            if user.notifications.filter(pk=notice.pk, read=False).update(read=True):
+                services.audit(user, 'notification.read', notice.pk)
+        raw_page = request.POST.get('page', '')
+        query = f'?page={raw_page}' if raw_page.isascii() and raw_page.isdigit() and len(raw_page) < 10 else ''
+        return redirect(f'/powiadomienia{query}#powiadomienie-{notice.pk}')
 
     ed_links = editorial.get_links()
     from admissions import campus as campus_defaults
@@ -449,8 +489,10 @@ def notifications_view(request):
         ed_links['housing_fees']: 'Cennik akademików', ed_links['schedules']: 'Informacje dla studentów',
         **{url: 'Plan zajęć wydziału' for url in ed_links['department_plans'].values()},
     }
+    records = user.notifications.select_related('target_application__offer').order_by('-created_at', '-id')
+    page = Paginator(records, 25).get_page(request.GET.get('page'))
     items = []
-    for n in user.notifications.order_by('-created_at')[:100]:
+    for n in page:
         text = n.message
         if n.title == WELCOME_NOTIFICATION and WELCOME_OATH_INSTRUCTION not in text:
             text += f' {WELCOME_OATH_INSTRUCTION}'
@@ -461,11 +503,11 @@ def notifications_view(request):
             )
         else:
             rendered = escape(text)
-        items.append({
-            'title': n.title, 'html': rendered, 'read': n.read,
-            'created_fmt': fmt_dt(n.created_at),
-        })
+        href, label = notice_link(n, user)
+        items.append({'id': n.pk, 'title': n.title, 'html': rendered, 'read': n.read,
+                      'created_fmt': fmt_dt(n.created_at), 'href': href, 'label': label})
     return render(request, 'web/candidate/notifications.html', {
         'active_nav': 'notifications',
         'notifications': items,
+        'notices_page': page,
     })

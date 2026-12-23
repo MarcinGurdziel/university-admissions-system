@@ -4,7 +4,7 @@
 <div class="page-header">
   <div>
     <h1 class="page-title">Ustawienia bezpieczeństwa</h1>
-    <p class="page-desc">Weryfikacja dwuetapowa TOTP (Google Authenticator, Aegis, Microsoft Authenticator). Kody działają offline na podstawie zegara urządzenia.</p>
+    <p class="page-desc">Hasło i weryfikacja dwuetapowa Twojego konta.</p>
   </div>
 </div>
 
@@ -20,7 +20,29 @@
   </div>
 {% endif %}
 
-<div class="card" style="max-width:680px;">
+<div class="grid-2">
+<section class="card">
+  <h2 class="card-title">Zmień hasło</h2>
+  <p class="card-subtitle">Po zapisaniu nowego hasła pozostałe sesje tego konta zostaną zakończone.</p>
+  <form method="post" action="/bezpieczenstwo">
+    {% csrf_token %}
+    <input type="hidden" name="op" value="change_password">
+    <div class="field">
+      <label for="current-password">Aktualne hasło</label>
+      <input id="current-password" name="current_password" type="password" autocomplete="current-password" required>
+    </div>
+    <div class="field">
+      <label for="new-password">Nowe hasło (min. 10 znaków)</label>
+      <input id="new-password" name="new_password" type="password" autocomplete="new-password" minlength="10" required>
+    </div>
+    <div class="field">
+      <label for="confirm-password">Powtórz nowe hasło</label>
+      <input id="confirm-password" name="confirmation" type="password" autocomplete="new-password" minlength="10" required>
+    </div>
+    <button class="btn" type="submit">Zapisz nowe hasło</button>
+  </form>
+</section>
+<section class="card">
   {% if totp_enabled %}
     <span class="chip chip-success" style="margin-bottom:10px;">Weryfikacja dwuetapowa (TOTP) · Włączona</span>
     <h2 class="card-title">Wyłącz uwierzytelnianie dwuetapowe</h2>
@@ -69,5 +91,6 @@
       <button type="submit" class="btn">Rozpocznij konfigurację 2FA</button>
     </form>
   {% endif %}
+</section>
 </div>
 {% endblock %}

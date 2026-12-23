@@ -28,7 +28,7 @@
   <div class="htmx-progress" aria-hidden="true"></div>
   <div class="sidebar-backdrop" :class="{ open: menuOpen }" @click="menuOpen = false"></div>
   <div class="app-shell">
-    <aside class="sidebar" :class="{ open: menuOpen }" aria-label="Nawigacja główna">
+    <aside class="sidebar" id="portal-sidebar" :class="{ open: menuOpen }" aria-label="Nawigacja główna">
       <div class="sidebar-brand">
         <div class="sidebar-logo"><img src="/assets/pk.png" alt="Sygnet PK"></div>
         <div>
@@ -53,7 +53,7 @@
                       <span>{{ label }}</span>
                     </span>
                     {% if key == 'notifications' %}
-                      <span id="nav-unread-badge" class="nav-red-dot" title="Nieprzeczytane powiadomienia: {{ badge }}"{% if not badge %} style="display:none;"{% endif %}></span>
+                      <span id="nav-unread-badge" class="nav-count" title="Nieprzeczytane powiadomienia: {{ badge }}"{% if not badge %} hidden{% endif %}>{{ badge }}</span>
                     {% endif %}
                   </a>
                 </li>
@@ -73,7 +73,8 @@
     <div class="main-area">
       <header class="topbar">
         <div class="topbar-left">
-          <button type="button" class="mobile-toggle" @click="menuOpen = !menuOpen" aria-label="Otwórz menu">☰</button>
+          <button type="button" class="mobile-toggle" @click="menuOpen = !menuOpen" aria-label="Otwórz menu"
+                  aria-controls="portal-sidebar" :aria-expanded="menuOpen.toString()">☰</button>
           {% if campaign %}
             <div class="topbar-clock" title="Aktualny czas naboru na serwerze">
               {% nav_icon 'timeline' 14 %}
@@ -89,7 +90,7 @@
           {% if web_user %}
             <div class="user-menu" @click.outside="accountOpen = false">
               <button type="button" class="user-menu-btn" @click="accountOpen = !accountOpen"
-                      :aria-expanded="accountOpen.toString()" aria-haspopup="menu">
+                      :aria-expanded="accountOpen.toString()" aria-haspopup="menu" aria-label="Menu konta">
                 <span class="user-avatar" aria-hidden="true">{{ web_user.first_name|slice:":1" }}{{ web_user.last_name|slice:":1" }}</span>
                 <span class="user-menu-name">{{ web_user.first_name }} {{ web_user.last_name }}</span>
                 <span class="user-role-tag">{{ web_user.get_role_display }}</span>
@@ -125,11 +126,8 @@
                   </a>
                 {% endif %}
                 <a class="user-dropdown-item" href="/bezpieczenstwo" role="menuitem">
-                  {% nav_icon 'security' 16 %} <span>Bezpieczeństwo (2FA)</span>
+                    {% nav_icon 'security' 16 %} <span>Hasło i bezpieczeństwo</span>
                 </a>
-                <button type="button" class="user-dropdown-item" @click="accountOpen = false; aboutOpen = true" role="menuitem">
-                  <span style="width:16px; text-align:center;">©</span> <span>O aplikacji</span>
-                </button>
                 <div class="user-dropdown-divider"></div>
                 <form method="post" action="/wyloguj" style="margin:0;">
                   {% csrf_token %}
@@ -150,7 +148,8 @@
         <div id="sync-container"
              hx-get="/sync?rev={{ workspace_revision }}&unread={{ unread_count }}"
              hx-trigger="every 5s"
-             hx-swap="outerHTML"></div>
+             hx-swap="outerHTML"
+             data-background-poll></div>
       {% endif %}
 
       <main id="main-content" class="page-wrap" tabindex="-1">
@@ -208,6 +207,24 @@
   </div>
 
   <script>
+  (() => {
+    let previousTop = null;
+    const scrollLatest = (log) => { if (log) log.scrollTop = log.scrollHeight; };
+    document.addEventListener('DOMContentLoaded', () => scrollLatest(document.querySelector('.support-messages')));
+    document.addEventListener('htmx:beforeSwap', (event) => {
+      const log = event.detail.target;
+      if (!log?.classList.contains('support-messages') || !event.detail.shouldSwap) return;
+      const atEnd = log.scrollHeight - log.clientHeight - log.scrollTop < 50;
+      previousTop = atEnd ? null : log.scrollTop;
+    });
+    document.addEventListener('htmx:afterSettle', (event) => {
+      const log = event.detail.elt;
+      if (!log?.classList.contains('support-messages')) return;
+      if (previousTop === null) scrollLatest(log);
+      else log.scrollTop = previousTop;
+    });
+  })();
+
   document.addEventListener('htmx:afterSettle', (evt) => {
     const xhr = evt.detail && evt.detail.xhr;
     const path = evt.detail && evt.detail.requestConfig && evt.detail.requestConfig.path;

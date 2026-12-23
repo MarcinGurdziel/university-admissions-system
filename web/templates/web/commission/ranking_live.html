@@ -13,10 +13,5 @@
   </div>
 </div>
 
-<div id="live-ranking-body"
-     hx-get="/komisja/ranking/{{ offer.id }}?partial=1"
-     hx-trigger="every 5s"
-     hx-swap="innerHTML">
-  {% include "web/commission/partials/ranking_live_table.html" %}
-</div>
+{% include "web/commission/partials/ranking_live_panel.html" %}
 {% endblock %}

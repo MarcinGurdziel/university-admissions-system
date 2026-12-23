@@ -1,0 +1,14 @@
+<div class="support-messages" role="log" aria-label="Wiadomości w rozmowie"
+     hx-get="{{ thread_url }}?since={{ latest }}" hx-trigger="every 3s" hx-swap="outerHTML" data-background-poll>
+  {% for message in messages %}
+    <article class="support-message{% if message.sender_id == request.web_user.id %} support-message-self{% endif %}">
+      <header>
+        <strong>{% if message.sender_id == request.web_user.id %}Ty{% elif message.sender_id == candidate.id %}{{ candidate.first_name }} {{ candidate.last_name }}{% else %}Komisja rekrutacyjna{% endif %}</strong>
+        <time datetime="{{ message.created_at|date:'c' }}">{{ message.created_at|date:"d.m.Y H:i" }}</time>
+      </header>
+      <p>{{ message.body }}</p>
+    </article>
+  {% empty %}
+    <p class="support-empty">Napisz pierwszą wiadomość. Odpowiedź komisji pojawi się tutaj.</p>
+  {% endfor %}
+</div>

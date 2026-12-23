@@ -1,0 +1,42 @@
+{% extends "web/base.html" %}
+{% block title %}FAQ i kontakt{% endblock %}
+{% block content %}
+<header class="support-hero">
+  <div>
+    <h1>FAQ i kontakt</h1>
+    <p>Dokumenty, terminy i wyniki naboru w jednym miejscu.</p>
+  </div>
+  {% if web_user.role == 'candidate' %}<a class="btn btn-white" href="#rozmowa">Przejdź do rozmowy ↓</a>{% endif %}
+</header>
+
+<div class="support-layout">
+  <section class="card faq-panel" aria-labelledby="faq-heading">
+    <h2 class="card-title" id="faq-heading">Najczęstsze pytania</h2>
+    {% for question, answer, label, href in faq %}
+      <details>
+        <summary>{{ question }}</summary>
+        <p>{{ answer }}{% if href %} <a href="{{ href }}">{{ label }} →</a>{% endif %}</p>
+      </details>
+    {% endfor %}
+  </section>
+  {% if web_user.role == 'candidate' %}
+    <section class="card support-conversation" id="rozmowa" aria-labelledby="chat-heading">
+      <h2 class="card-title" id="chat-heading">Rozmowa z komisją</h2>
+      <p class="card-subtitle">Wiadomości widzisz Ty i komisja. Pomiń numery PESEL i dane do logowania.</p>
+      {% include "web/partials/support_messages.html" %}
+      {% include "web/partials/support_form.html" %}
+    </section>
+  {% elif web_user.role == 'commission' %}
+    <section class="card">
+      <h2 class="card-title">Rozmowy z kandydatami</h2>
+      <a class="btn" href="{% url 'web-commission-support' %}">Otwórz skrzynkę komisji →</a>
+    </section>
+  {% else %}
+    <section class="card">
+      <h2 class="card-title">Masz pytanie do komisji?</h2>
+      <p>Zaloguj się na konto kandydata, aby rozpocząć prywatną rozmowę.</p>
+      <a class="btn" href="/logowanie?next=/faq">Zaloguj się →</a>
+    </section>
+  {% endif %}
+</div>
+{% endblock %}

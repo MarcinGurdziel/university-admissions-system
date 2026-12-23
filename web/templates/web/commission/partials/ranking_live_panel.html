@@ -1,0 +1,5 @@
+<div id="live-ranking-body"
+     hx-get="/komisja/ranking/{{ offer.id }}?partial=1&amp;version={{ ranking_version }}"
+     hx-trigger="every 5s" hx-swap="outerHTML" data-background-poll>
+  {% include "web/commission/partials/ranking_live_table.html" %}
+</div>

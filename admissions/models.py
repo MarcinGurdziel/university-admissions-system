@@ -335,11 +335,29 @@ class RankingEntry(models.Model):
 
 
 class Notification(models.Model):
+    class Destination(models.TextChoices):
+        APPLICATION = 'application', 'Zgłoszenie'
+        HOUSING = 'housing', 'Akademiki'
+        SUPPORT = 'support', 'Kontakt z komisją'
+
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='notifications')
     title = models.CharField(max_length=150)
     message = models.TextField()
     created_at = models.DateTimeField(default=timezone.now)
     read = models.BooleanField(default=False)
+    destination = models.CharField(max_length=16, choices=Destination.choices, blank=True)
+    target_application = models.ForeignKey(Application, on_delete=models.SET_NULL, null=True, blank=True)
+    target_campaign = models.ForeignKey(Campaign, on_delete=models.SET_NULL, null=True, blank=True)
+
+
+class SupportMessage(models.Model):
+    candidate = models.ForeignKey(User, on_delete=models.PROTECT, related_name='support_thread')
+    sender = models.ForeignKey(User, on_delete=models.PROTECT, related_name='support_messages')
+    body = models.CharField(max_length=2000)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        indexes = [models.Index(fields=['candidate', 'id'], name='support_thread_order')]
 
 
 class EmailDelivery(models.Model):

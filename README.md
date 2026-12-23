@@ -6,7 +6,7 @@ Desktopowa aplikacja Piotra Grodnego i Marcina Gurdziela. Rok akademicki 2026/20
 
 1. Rozpakuj cały `RekrutacjaPK-Windows-x64.zip` do zapisywalnego folderu na Windows x64.
 2. Uruchom `RekrutacjaPK.exe` albo `Uruchom.bat` i wybierz sposób pracy. „Na tym komputerze” uruchamia samodzielną demonstrację. „Uruchom serwer dla zespołu” udostępnia wspólny nabór. „Połącz z serwerem w sieci” wyszukuje serwery PK. Pakiet zawiera Pythona i PostgreSQL.
-3. Na ekranie logowania wybierz z listy konto: kandydatka, komisja lub administrator. Hasło jest generowane dla tej kopii i uzupełnia się automatycznie.
+3. W aplikacji Windows zaloguj się jako administrator. Kandydat i komisja otwierają portal webowy z ekranu logowania. Konta przykładowe korzystają z hasła generowanego dla danej instalacji.
 
 Do przekazania programu wyślij ZIP. W trybie klienta dane pozostają na wybranym serwerze. Osobna baza powstaje tylko po wybraniu pracy lokalnej lub uruchomienia własnego serwera. Aby przenieść aktualne dane, użyj kopii z panelu administratora. Kopiowanie żywego katalogu PostgreSQL podczas pracy programu nie jest kopią bezpieczeństwa.
 
@@ -34,9 +34,12 @@ Dokumenty z profilu są widoczne już w szkicu zgłoszenia. Przy każdym wymagan
 - Komisja i administrator tworzą oferty przed pierwszą turą danego stopnia. W szczegółach oferty wybierają limit, minimum, opłatę, czesne dla trybów odpłatnych, rozszerzenia, kwalifikacje i wymagania portfolio. Ranking można przeszukać według kierunku, wydziału, stopnia i trybu.
 - Pulpit pokazuje termin naboru, stan wniosku o akademik, karuzelę zdjęć i materiały PK. Podcast można otworzyć w Spotify lub YouTube. Ikony Facebooka i Instagrama otwierają profile PK, a kafelek radia prowadzi do informacji o stacji.
 - „Poznaj Kraków” jest dostępne w panelu kandydata i w trybie gościa. Zawiera zdjęcia, propozycje spacerów oraz odnośniki do muzeów, miejskiego przewodnika i mapy.
-- Po osiągnięciu minimum potwierdzonych miejsc kandydat widzi instrukcje aktywacji konta PK, Deltę, informacje o planie zajęć i Adapciaku. Po uruchomieniu oferty powiadomienie trafia do aplikacji. Instrukcje prowadzą do usług i stron uczelni.
+- Po osiągnięciu minimum potwierdzonych miejsc kandydat widzi instrukcje aktywacji konta PK, Deltę, informacje o planie zajęć i Adapciaku. Po uruchomieniu oferty powiadomienie trafia do aplikacji. Podgląd legitymacji po ślubowaniu ma ważność od 1 października roku rozpoczęcia edycji do 31 marca włącznie.
 - Administrator prowadzi nabór demo etapami, przygotowuje pustą edycję do ustawiania katalogu albo dodaje do niej kandydatów z różnymi stanami. Może utworzyć kopię bazy, zdjęć i dokumentów.
-- Zarejestrowany kandydat może zapisać dodatkowy adres e-mail do powiadomień. Czerwona kropka w menu informuje o nieodczytanych pozycjach. Podgląd legitymacji po ślubowaniu ma ważność od 1 października roku rozpoczęcia edycji do 31 marca włącznie.
+- Kandydat może zapisać dodatkowy adres do powiadomień. Licznik przy „Powiadomieniach” pokazuje liczbę nieprzeczytanych wiadomości. Każdą można oznaczyć osobno, a odnośniki prowadzą m.in. do zgłoszenia, wyniku przydziału akademika lub rozmowy z komisją.
+- W „FAQ i kontakt” gość przeczyta odpowiedzi na pytania o nabór. Zalogowany kandydat może też napisać do komisji, która odpowiada w „Rozmowach z kandydatami”.
+- Kandydat i komisja zmieniają hasło w menu konta „Hasło i bezpieczeństwo”. Administrator ma tę opcję w „Administracja → Konta i pomoc”, gdzie może także zablokować konto lub usunąć zgłoszenie spoza publikacji w trwającym naborze.
+- Komisja i administrator pobierają CSV przyjętych w oknie opublikowanych list konkretnej oferty.
 
 ### Włączanie poczty
 

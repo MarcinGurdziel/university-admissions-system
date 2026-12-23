@@ -1,5 +1,9 @@
 """Widoki panelu komisji rekrutacyjnej: pulpit, weryfikacja zgłoszeń, operacje zbiorcze, oferty, ranking na żywo i akademiki."""
+from hashlib import sha256
+import json
+
 from django.db import transaction
+from django.http import HttpResponse
 from django.shortcuts import redirect, render
 
 from admissions import housing, offers as catalogue, services
@@ -426,13 +430,17 @@ def ranking_live_view(request, offer_id):
         row['submitted_fmt'] = fmt_dt(row['submitted_at'])
         row['can_correct'] = bool(preview['published_version'] and offer_obj.degree != 'PG'
                                   and row['status'] in ('qualified', 'waitlist', 'confirmed'))
+    version = sha256(json.dumps(preview, sort_keys=True, default=str).encode()).hexdigest()[:20]
     ctx = {
         'active_nav': 'commission_ranking',
         'offer': offer_obj,
         'preview': preview,
+        'ranking_version': version,
     }
     if request.GET.get('partial') == '1' or request.headers.get('HX-Request') == 'true':
-        return render(request, 'web/commission/partials/ranking_live_table.html', ctx)
+        if request.GET.get('version') == version:
+            return HttpResponse(status=204)
+        return render(request, 'web/commission/partials/ranking_live_panel.html', ctx)
     return render(request, 'web/commission/ranking_live.html', ctx)
 
 

@@ -2,15 +2,16 @@
 {% load pk_icons %}
 {% block title %}Pulpit kandydata{% endblock %}
 {% block content %}
-<div class="page-header">
+<header class="candidate-welcome">
   <div>
-    <h1 class="page-title">Dzień dobry, {{ web_user.first_name }}</h1>
-    <p class="page-desc">Twój nabór na Politechnikę Krakowską — najważniejsze terminy, status zgłoszeń i materiały studenckie.</p>
+    <h1>Dzień dobry, {{ web_user.first_name }}</h1>
+    {% if next_deadline %}<p>Najbliższy termin zamknięcia zapisów · {{ next_deadline }}</p>{% endif %}
+    <a class="btn btn-white" href="/kierunki">Odkryj kierunki studiów →</a>
   </div>
-</div>
+</header>
 
 <div class="grid-2">
-  <div class="card" style="display:flex; flex-direction:column;">
+  <div class="card candidate-next">
     <h2 class="card-title">Twój następny krok</h2>
     {% if need_profile %}
       <p style="font-size:15px; font-weight:700; color:var(--pk-navy); margin:4px 0 8px;">Uzupełnij dane i zdjęcie, aby złożyć zgłoszenie.</p>
@@ -28,7 +29,6 @@
     {% else %}
       <p style="font-size:15px; font-weight:700; color:var(--pk-navy); margin:4px 0 8px;">Wybierz kierunek studiów</p>
       <p class="card-subtitle" style="flex:1;">Przejrzyj ofertę ośmiu wydziałów, sprawdź zasady rekrutacji i utwórz pierwsze zgłoszenie.</p>
-      <div><a class="btn" href="/kierunki">Poznaj kierunki →</a></div>
     {% endif %}
   </div>
 
@@ -36,11 +36,8 @@
     <h2 class="card-title">Terminy i sprawy studenckie</h2>
     {% if housing.published %}
       <p class="card-subtitle" style="flex:1;">Wyniki naboru i przydziału akademików są już dostępne.</p>
-    {% elif next_deadline %}
-      <div class="field-hint">Najbliższe zamknięcie zapisów</div>
-      <div style="font-size:18px; font-weight:700; color:var(--pk-navy); margin:4px 0 14px; flex:1;">{{ next_deadline }}</div>
     {% else %}
-      <p class="card-subtitle" style="flex:1;">Sprawdź pełny harmonogram tur i publikacji wyników.</p>
+      <p class="card-subtitle" style="flex:1;">Sprawdź daty tur, publikacji i potwierdzania miejsc.</p>
     {% endif %}
     <div class="dashboard-shortcuts">
       <a class="btn btn-secondary btn-sm" href="/harmonogram">Harmonogram</a>
@@ -48,6 +45,7 @@
         Akademiki{% if housing.request %} · {{ housing.request.label }}{% endif %}
       </a>
       <a class="btn btn-secondary btn-sm" href="/zgloszenia">Zgłoszenia ({{ apps_count }})</a>
+      <a class="btn btn-secondary btn-sm" href="/faq">FAQ i kontakt</a>
     </div>
   </div>
 </div>

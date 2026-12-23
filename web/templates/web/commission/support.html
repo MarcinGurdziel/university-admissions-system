@@ -1,0 +1,31 @@
+{% extends "web/base.html" %}
+{% block title %}Rozmowy z kandydatami{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Rozmowy z kandydatami</h1>
+    <p class="page-desc">Odpowiadaj na pytania zadane z zakładki „FAQ i kontakt”.</p>
+  </div>
+</div>
+<div class="support-layout support-staff">
+  <section class="card" aria-labelledby="threads-heading">
+    <h2 class="card-title" id="threads-heading">Skrzynka komisji</h2>
+    <form method="get" action="{% url 'web-commission-support' %}" class="support-search">
+      <div class="field">
+        <label for="support-query">Znajdź kandydata</label>
+        <input id="support-query" name="q" value="{{ q }}" type="search" maxlength="150" placeholder="Imię, nazwisko lub e-mail">
+      </div>
+      <button class="btn btn-secondary btn-sm" type="submit">Szukaj</button>
+    </form>
+    {% include "web/commission/partials/support_threads.html" %}
+  </section>
+  {% if candidate %}
+    <section class="card support-conversation" id="rozmowa" aria-labelledby="chat-heading">
+      <h2 class="card-title" id="chat-heading">{{ candidate.first_name }} {{ candidate.last_name }}</h2>
+      <p class="card-subtitle">{{ candidate.email }}</p>
+      {% include "web/partials/support_messages.html" %}
+      {% include "web/partials/support_form.html" %}
+    </section>
+  {% endif %}
+</div>
+{% endblock %}

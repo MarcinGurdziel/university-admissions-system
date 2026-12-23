@@ -21,7 +21,7 @@
         </div>
       </div>
     {% endif %}
-    <div style="flex:1; min-width:260px;">
+    <div class="review-heading">
       <div class="btn-row" style="margin-bottom:6px;">
         <span class="chip chip-{{ app.tone }}">{{ app.status_label }}</span>
         <span class="chip chip-muted">{% if app.degree == 'PG' %}Studia podyplomowe{% else %}{{ app.degree }} stopień{% endif %} · {{ app.mode }} · tura {{ app.round }}</span>

@@ -128,11 +128,11 @@
       <div class="form-grid">
         <div class="field">
           <label for="id_first_name">Imię *</label>
-          <input id="id_first_name" name="first_name" type="text" required value="{{ web_user.first_name }}">
+          <input id="id_first_name" name="first_name" type="text" required value="{{ profile.first_name }}">
         </div>
         <div class="field">
           <label for="id_last_name">Nazwisko *</label>
-          <input id="id_last_name" name="last_name" type="text" required value="{{ web_user.last_name }}">
+          <input id="id_last_name" name="last_name" type="text" required value="{{ profile.last_name }}">
         </div>
       </div>
       <div class="field">
@@ -158,7 +158,7 @@
         </div>
         <div class="field">
           <label for="id_postal_code">Kod pocztowy *</label>
-          <input id="id_postal_code" name="postal_code" type="text" required x-model="postalCode">
+          <input id="id_postal_code" name="postal_code" type="text" required value="{{ profile.address.postal_code }}" x-model="postalCode">
           <template x-if="suggestion">
             <button type="button" class="btn btn-secondary btn-sm" style="margin-top:4px;"
                     @click="postalCode = suggestion; suggestion = ''; window.__pkProfileDirty = true;">

@@ -164,7 +164,12 @@ erDiagram
         timestamp_with_time_zone created_at
         boolean read
         bigint user_id FK
+        character_varying_16 destination
+        bigint target_application_id FK
+        bigint target_campaign_id FK
     }
+    admissions_application |o--o{ admissions_notification : "target_application_id"
+    admissions_campaign |o--o{ admissions_notification : "target_campaign_id"
     admissions_user ||--o{ admissions_notification : "user_id"
     admissions_offer {
         bigint id PK
@@ -280,6 +285,15 @@ erDiagram
         bigint user_id FK
     }
     admissions_user ||--o{ admissions_session : "user_id"
+    admissions_supportmessage {
+        bigint id PK
+        character_varying_2000 body
+        timestamp_with_time_zone created_at
+        bigint candidate_id FK
+        bigint sender_id FK
+    }
+    admissions_user ||--o{ admissions_supportmessage : "candidate_id"
+    admissions_user ||--o{ admissions_supportmessage : "sender_id"
     admissions_user {
         bigint id PK
         character_varying_128 password

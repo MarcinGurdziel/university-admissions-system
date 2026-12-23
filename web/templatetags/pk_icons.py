@@ -53,6 +53,7 @@ _NAV_PATHS = {
     'lecturers': '<polygon points="3,6 12,2 21,6 12,10"/><line x1="21" y1="6" x2="21" y2="11"/><path d="M6.5 9.2V13c0 1.8 2.5 3 5.5 3s5.5-1.2 5.5-3V9.2"/><path d="M4.5 21a7.5 5 0 0 1 15 0"/>',
     'profile': '<circle cx="12" cy="7" r="4"/><path d="M4 21a8 7 0 0 1 16 0"/>',
     'notifications': '<path d="M6 11a6 6 0 0 1 12 0l1 7H5l1-7z"/><path d="M10 21a2 2 0 0 0 4 0"/>',
+    'faq': '<path d="M4 5h16v12H9l-5 4z"/><path d="M10 9a2 2 0 1 1 3 2c-1 .6-1 1-1 1.5"/><path d="M12 15h.01"/>',
     'external': '<line x1="7" y1="17" x2="18" y2="6"/><polyline points="11,6 18,6 18,13"/>',
     'refresh': '<path d="M20 11a8 8 0 1 1-2.3-5.6"/><polyline points="20,4 20,10 14,10"/>',
     'upload': '<path d="M12 16V4"/><polyline points="7,9 12,4 17,9"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
@@ -65,6 +66,7 @@ _NAV_ALIASES = {
     'commission_ranking': 'ranking',
     'commission_housing': 'housing',
     'security': 'shield',
+    'commission_support': 'faq',
 }
 
 

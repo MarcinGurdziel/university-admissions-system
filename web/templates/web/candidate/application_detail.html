@@ -8,7 +8,7 @@
 
 <div class="card" style="border-top:5px solid {{ app.color }};">
   <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap;">
-    <div style="display:flex; gap:16px; align-items:flex-start;">
+    <div class="app-identity">
       {% if app.photo %}
         <img class="student-photo" style="width:86px; height:112px;" src="/pliki/zdjecie/{{ app.photo.id }}" alt="Zdjęcie kandydata">
       {% endif %}
@@ -44,9 +44,12 @@
 </div>
 
 {% if app.status == 'confirmed' and app.degree != 'PG' and offer.launch_ready %}
-  <div class="card" style="border-color:#9AD1BF; background:#EFFAF5;">
+  <div class="card" style="border-color:#9AD1BF; background:#EFFAF5;"{% if not app.can_oath %} id="slubowanie"{% endif %}>
     <span class="chip chip-teal" style="margin-bottom:6px;">{% if offer.state == 'launched' %}Kierunek uruchomiony{% else %}Minimum uruchomienia osiągnięte{% endif %}</span>
     <h2 class="card-title">Przygotuj się do pierwszych zajęć</h2>
+    {% if not app.sworn_at and not app.can_oath and offer.state == 'launched' %}
+      <p class="card-subtitle">{{ app.oath_block }}</p>
+    {% endif %}
     <div class="btn-row">
       <a class="btn btn-secondary btn-sm" href="{{ onboarding_links.plan }}" target="_blank" rel="noopener noreferrer">{% nav_icon 'external' 14 %} {% if onboarding_links.has_plan %}Plan zajęć wydziału{% else %}Informacje dla studentów{% endif %}</a>
       <a class="btn btn-secondary btn-sm" href="{{ onboarding_links.accounts }}" target="_blank" rel="noopener noreferrer">{% nav_icon 'external' 14 %} Aktywacja konta PK</a>
@@ -270,8 +273,24 @@
   </div>
 </div>
 
+{% if alternatives %}
+  <section class="card alternatives" id="co-dalej">
+    <h2 class="card-title">Co dalej? Zobacz pokrewne kierunki</h2>
+    <p class="card-subtitle">Te kierunki w tej edycji uwzględniają część tych samych kwalifikacji zawodowych. Otwórz ofertę, aby sprawdzić terminy zapisów.</p>
+    <div class="alternatives-grid">
+      {% for alt in alternatives %}
+        <a class="alternative-card" href="/kierunki/{{ alt.id }}">
+          <strong>{{ alt.name }} →</strong>
+          <span>{% if alt.mode == 'S' %}Stacjonarne{% else %}Niestacjonarne{% endif %}</span>
+          <span>{{ alt.shared|join:", " }}</span>
+        </a>
+      {% endfor %}
+    </div>
+  </section>
+{% endif %}
+
 {% if app.can_oath %}
-  <div class="card" style="border-color:#9AD1BF; background:#EFFAF5;">
+  <div id="slubowanie" class="card" style="border-color:#9AD1BF; background:#EFFAF5;">
     <h2 class="card-title">Witaj w społeczności akademickiej — złóż ślubowanie</h2>
     <blockquote style="margin:10px 0 14px; padding:14px 18px; background:#fff; border-left:4px solid var(--pk-teal); border-radius:0 10px 10px 0; font-size:15px;">
       {{ oath_text }}

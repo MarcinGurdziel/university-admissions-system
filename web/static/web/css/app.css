@@ -96,10 +96,12 @@ body.htmx-request .htmx-progress { opacity: 1; }
 .nav-link-inner { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
 .nav-link:hover { background: #133E6D; color: #fff; text-decoration: none; }
 .nav-link.active { background: #234D79; color: #fff; font-weight: 600; }
-.nav-red-dot {
-  width: 9px; height: 9px; border-radius: 999px; background: #FF575F;
-  flex-shrink: 0; box-shadow: 0 0 0 2px rgba(255, 87, 95, 0.25);
+.nav-count {
+  display: inline-flex; min-width: 22px; min-height: 22px; align-items: center; justify-content: center;
+  padding: 1px 5px; border-radius: 999px; background: #FFE0E6; color: #861633;
+  font-size: 11px; font-weight: 750; font-variant-numeric: tabular-nums; flex-shrink: 0;
 }
+.nav-count[hidden] { display: none; }
 .sidebar-footer { padding-top: 10px; margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
 .sidebar-footer--compact { border-top: 1px solid rgba(194, 209, 228, 0.14); padding-top: 8px; margin-top: 8px; }
 .sidebar-about-btn {
@@ -542,6 +544,7 @@ tbody tr:hover { background: #E8F1FD; }
 @media (max-width: 640px) {
   .topbar-clock-prefix, .user-role-tag, .topbar-edition-pill, .guest-register-btn { display: none; }
   .page-header { flex-wrap: wrap; gap: 10px; }
+  .page-header > * { min-width: 0; max-width: 100%; }
   .page-title { font-size: 23px; }
   .card { padding: 16px; }
   .card-head-row .card-title { white-space: normal; }
@@ -704,5 +707,147 @@ tbody tr:hover { background: #E8F1FD; }
   .pk-marquee-track { display: block; width: auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; animation: none !important; }
   .pk-marquee-copy { display: block; overflow: hidden; text-overflow: ellipsis; }
   .pk-marquee-copy--dup { display: none; }
+}
+
+/* Szczegóły kierunku, kolejny krok kandydata i kontakt z komisją */
+.back-link { display: inline-block; font-weight: 600; margin-bottom: 12px; }
+.btn-white { background: #fff; color: var(--pk-navy); border-color: #DCE7F4; }
+.btn-white:hover { background: #EAF3FF; color: var(--pk-navy); }
+.btn-white:active { background: #D7E8FC; color: var(--pk-navy); }
+.offer-hero { min-height: 278px; padding: 32px 36px; border-left: 6px solid var(--offer-accent); }
+.offer-hero .hero-content { max-width: min(660px, 100%); }
+.offer-hero .hero-content h1, .candidate-welcome h1 { font-size: clamp(29px, 4vw, 46px); line-height: 1.13; }
+.offer-faculty { margin-bottom: 11px; font-weight: 650; color: #E5F0FB; }
+.offer-hero .offer-mode { font-weight: 600; margin-bottom: 22px; }
+.offer-primary { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.offer-deadline { color: #fff; padding: 5px 10px; border-radius: 6px; background: #153D66; font-weight: 600; }
+.offer-mode-selected { padding: 7px 12px; }
+.offer-intro p { margin: 0 0 10px; max-width: 75ch; }
+.offer-intro p:last-child { margin-bottom: 0; }
+.offer-outcomes, .offer-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.offer-metrics { margin-bottom: 14px; }
+.offer-outcomes > div {
+  background: #F1F6FC; border: 1px solid #E1EBF7; border-radius: 10px; padding: 12px 14px;
+}
+.offer-outcomes h3 { margin: 0 0 4px; font-size: 14px; color: var(--pk-navy); }
+.candidate-welcome, .support-hero {
+  color: #fff; border-radius: var(--radius-lg); padding: 28px 32px; margin-bottom: 16px;
+  background: linear-gradient(110deg, #062B55, #124C79 72%, #154F63);
+}
+.candidate-welcome {
+  background: linear-gradient(90deg, #062B55 18%, rgb(6 43 85 / 90%) 48%, rgb(6 43 85 / 29%)),
+              url('/assets/kampus-pk.jpg') center 53% / cover, var(--pk-navy);
+}
+.candidate-welcome h1, .support-hero h1 { margin: 0 0 8px; }
+.candidate-welcome p, .support-hero p { margin: 0 0 13px; color: #E9F1F9; }
+.support-hero p { margin-bottom: 0; }
+.candidate-next { display: flex; flex-direction: column; border-top: 4px solid #0075AC; }
+.app-identity { display: flex; align-items: flex-start; gap: 16px; max-width: 100%; }
+.app-identity > div { min-width: 0; }
+.app-identity img { flex-shrink: 0; }
+.housing-status { display: flex; justify-content: space-between; align-items: center; gap: 20px; flex-wrap: wrap; }
+.housing-status-text, .review-heading { flex: 1 1 250px; min-width: 0; }
+.housing-award { border-color: #9AD1BF; background: #EFFAF5; }
+#wynik-akademika, #slubowanie, #rozmowa, .notice { scroll-margin-top: 80px; }
+.alternatives { border-top: 4px solid #0F6A58; }
+.alternatives-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 10px; }
+.alternative-card {
+  display: flex; flex-direction: column; gap: 6px; padding: 13px; color: var(--pk-navy);
+  border: 1px solid #D4E7E1; border-radius: 10px; background: #F1F8F5;
+}
+.alternative-card:hover { background: #E6F4F0; }
+.alternative-card span, .notice p { color: var(--pk-muted); }
+.notice header, .support-hero {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 10px;
+}
+.notice-unread { border-left: 4px solid #0075AC; background: #F9FCFF; }
+.notice .card-title { font-size: 16px; margin: 0; }
+.notice p { margin: 8px 0 12px; }
+.notice p:last-child { margin-bottom: 0; }
+.notice a:not(.btn), .faq-panel details a { text-decoration: underline; }
+.support-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.support-staff { grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.65fr); }
+.faq-panel details + details { border-top: 1px solid var(--pk-border); }
+.faq-panel summary { cursor: pointer; font-weight: 650; padding: 12px 3px; color: var(--pk-navy); }
+.faq-panel details p { margin: 0 4px 13px; color: var(--pk-muted); }
+.support-messages { display: flex; flex-direction: column; gap: 9px; max-height: 395px; overflow-y: auto; padding: 10px; background: #F2F6FB; border-radius: 10px; }
+.support-message { align-self: flex-start; min-width: 0; max-width: 88%; background: #fff; border: 1px solid var(--pk-border); border-radius: 10px 10px 10px 3px; padding: 8px 11px; }
+.support-message-self { align-self: flex-end; background: #E5F2FB; border-color: #CFE3F5; border-radius: 10px 10px 3px 10px; }
+.support-message header { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; color: var(--pk-muted); }
+.support-message p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.support-empty { color: var(--pk-muted); margin: 4px; }
+.support-form { margin-top: 12px; }
+.support-search { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin-bottom: 12px; }
+.support-search .field { flex: 1 1 160px; margin: 0; }
+.support-threads { list-style: none; margin: 0; padding: 0; max-height: 440px; overflow-y: auto; }
+.support-threads a { display: grid; padding: 9px 10px; border-radius: 8px; overflow-wrap: anywhere; }
+.support-threads a:hover, .support-threads a[aria-current] { background: #EAF3FC; }
+.support-threads a span { color: var(--pk-muted); font-size: 12px; }
+
+[data-background-poll].htmx-added, [data-background-poll] .htmx-added { animation: none; }
+.staff-table-wrap, .table-wrap, .card, .btn-row > *, .field, .inline-input { min-width: 0; max-width: 100%; }
+.staff-table td { overflow-wrap: anywhere; }
+.offers-table { table-layout: fixed; }
+.offers-table col:nth-child(1) { width: 24%; }
+.offers-table col:nth-child(2) { width: 8%; }
+.offers-table col:nth-child(3), .offers-table col:nth-child(5) { width: 9%; }
+.offers-table col:nth-child(4) { width: 8%; }
+.offers-table col:nth-child(6), .offers-table col:nth-child(7) { width: 21%; }
+.offers-table .pk-marquee-box { display: block; }
+.offers-table .btn-row { gap: 5px; }
+.staff-table .chip-wrap { max-width: 100%; }
+.offers-table .field-hint { overflow-wrap: anywhere; }
+
+@media (max-width: 960px) {
+  .support-layout { grid-template-columns: minmax(0, 1fr); }
+  .sidebar:not(.open) { visibility: hidden; }
+}
+
+@media (max-width: 720px) {
+  .staff-table-wrap { border: none; background: transparent; overflow: visible; }
+  .staff-table, .staff-table tbody { display: block; }
+  .staff-table thead, .staff-table colgroup {
+    position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  .staff-table tr {
+    display: flex; flex-direction: column; gap: 3px; min-width: 0; margin-bottom: 10px;
+    background: #fff; border: 1px solid var(--pk-border); border-radius: 11px; padding: 11px 13px;
+  }
+  .staff-table td, .staff-table td.num { display: block; padding: 3px 0; border: none; text-align: left; }
+  .staff-table td[data-label] { display: grid; grid-template-columns: minmax(75px, 36%) minmax(0, 1fr); gap: 7px; align-items: start; }
+  .staff-table td[data-label]::before { content: attr(data-label); color: var(--pk-muted); font-weight: 600; font-size: 11.5px; }
+  .staff-row-title { order: -1; color: var(--pk-navy); font-size: 14px; font-weight: 700; }
+  .staff-row-title .field-hint { font-weight: 500; }
+  .staff-table .staff-row-check:not([data-label]) { display: none; }
+  .staff-table .staff-row-actions { margin-top: 3px; }
+  .staff-table .staff-row-actions .btn { min-height: 36px; }
+  .staff-table .chip { justify-self: start; white-space: normal; }
+  .offers-table .pk-marquee-box { white-space: normal; }
+  .staff-table .pk-marquee-track { display: contents; animation: none; }
+  .staff-table .pk-marquee-copy { white-space: normal; }
+  .staff-table .pk-marquee-copy--dup { display: none; }
+  .staff-table .pk-marquee-active { mask-image: none; }
+}
+
+@media (max-width: 560px) {
+  .offer-hero, .candidate-welcome, .support-hero { min-height: 0; padding: 21px 16px; }
+  .offer-hero .hero-overlay { background: linear-gradient(90deg, #062B55, rgb(6 43 85 / 83%) 88%); }
+  .offer-outcomes { grid-template-columns: minmax(0, 1fr); }
+  .offer-metrics .card { padding: 10px; }
+  .card code { overflow-wrap: anywhere; }
+  .offer-primary > *, .offer-primary form .btn { max-width: 100%; }
+  .hero-content, .topbar-right { min-width: 0; }
+  .page-wrap .btn { white-space: normal; text-align: center; }
+  .page-wrap .card-title, .page-wrap .page-desc, .card-subtitle { overflow-wrap: anywhere; }
+  .app-identity { gap: 10px; }
+  .app-identity .student-photo { width: 61px !important; height: 79px !important; }
+  .support-messages { max-height: 320px; }
+  .support-message { max-width: 94%; }
+  .grid-metrics { grid-template-columns: repeat(auto-fit, minmax(min(132px, 100%), 1fr)); }
+  .chip { white-space: normal; }
+  .client-topbar .topbar-right > a.chip { max-width: 122px; }
+}
+@media (max-width: 400px) {
+  .client-clock { display: none; }
 }
 .pk-toast-close:hover { color: var(--pk-navy); }

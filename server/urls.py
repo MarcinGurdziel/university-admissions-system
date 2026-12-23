@@ -40,6 +40,7 @@ urlpatterns = [
     path('api/editorial/media/<str:filename>', api.serve_editorial_media),
     path('api/workspace', api.workspace), path('api/state', api.state), path('api/action', api.action),
     path('api/users', api.users_list),
+    path('api/users/<int:user_id>/applications', api.user_applications),
     path('api/upload/<int:application_id>', api.upload),
     path('api/profile/photo', api.upload_profile_photo),
     path('api/profile/photo/<int:photo_id>', api.download_profile_photo),

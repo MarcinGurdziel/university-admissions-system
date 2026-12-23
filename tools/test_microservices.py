@@ -159,7 +159,10 @@ class StubAdmissionsCoreApp:
             if payload.get('action') == 'create_application':
                 self.created_apps.append({'id': 7, 'name': 'Informatyka', 'degree': 'I', 'mode': 'Stacjonarne', 'status_label': 'Szkic'})
             return self._json(start_response, 200, {'ok': True})
-        if path in ('/rejestracja', '/harmonogram', '/profil', '/zgloszenia', '/zgloszenia/7', '/akademiki', '/powiadomienia', '/komisja/pulpit'):
+        if path in (
+            '/rejestracja', '/harmonogram', '/profil', '/zgloszenia', '/zgloszenia/7', '/akademiki', '/powiadomienia',
+            '/faq', '/faq/wiadomosci', '/komisja/pulpit', '/komisja/rozmowy',
+        ):
             has_cookie = 'pk_session=' in environ.get('HTTP_COOKIE', '')
             return self._html(start_response, 200, f'<h1>Strangler Core Route: {path} (session={has_cookie})</h1>')
         return self._json(start_response, 404, {'detail': 'Not found'})
@@ -425,7 +428,10 @@ class MicroservicesIntegrationTests(unittest.TestCase):
 
     def test_07_strangler_fig_routing_and_packaging_integrity(self):
         # Trasy Strangler-Fig kierowane są do pk-admissions-core, a zmigrowany portal do pk-web-client.
-        for core_path in ('/rejestracja', '/harmonogram', '/profil', '/zgloszenia', '/zgloszenia/7', '/akademiki', '/powiadomienia', '/komisja/pulpit'):
+        for core_path in (
+            '/rejestracja', '/harmonogram', '/profil', '/zgloszenia', '/zgloszenia/7', '/akademiki', '/powiadomienia',
+            '/faq', '/faq/wiadomosci', '/komisja/pulpit', '/komisja/rozmowy',
+        ):
             r = requests.get(f'{self.gw_url}{core_path}', timeout=5)
             self.assertEqual(r.status_code, 200, f'Strangler route {core_path} failed')
             self.assertEqual(r.headers.get('X-Upstream-Service'), 'pk-admissions-core')

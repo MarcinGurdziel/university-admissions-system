@@ -91,7 +91,7 @@ def redirect_with_flash(url, message, level='success', request=None):
 
 _NON_PAGE_PATHS = (
     '/sync', '/wyloguj', '/edycja', '/logowanie', '/rejestracja', '/odzyskiwanie',
-    '/komisja/eksport-csv', '/profil/zdjecie', '/profil/dokument',
+    '/komisja/eksport-csv', '/profil/zdjecie', '/profil/dokument', '/faq/wiadomosci', '/komisja/rozmowy/lista',
 )
 _NON_PAGE_PREFIXES = ('/pliki/', '/api/', '/zgloszenia/utworz/')
 
@@ -103,7 +103,9 @@ def _is_navigable_page_path(path):
         return False
     if any(clean.startswith(prefix) for prefix in _NON_PAGE_PREFIXES):
         return False
-    if clean.startswith('/komisja/kierunki/') and clean.endswith('/publikuj'):
+    if clean.startswith('/komisja/kierunki/') and clean.endswith(('/publikuj', '/przyjeci.csv')):
+        return False
+    if clean.startswith('/komisja/rozmowy/') and clean.endswith('/wiadomosci'):
         return False
     return True
 

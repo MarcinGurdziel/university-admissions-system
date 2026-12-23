@@ -212,8 +212,13 @@ Table admissions_notification {
   created_at "timestamp with time zone" [not null]
   read "boolean" [not null]
   user_id "bigint" [not null]
+  destination "character varying(16)" [not null]
+  target_application_id "bigint"
+  target_campaign_id "bigint"
 }
 
+Ref: admissions_notification.target_application_id > admissions_application.id
+Ref: admissions_notification.target_campaign_id > admissions_campaign.id
 Ref: admissions_notification.user_id > admissions_user.id
 Table admissions_offer {
   id "bigint" [pk, not null]
@@ -366,6 +371,16 @@ Table admissions_session {
 }
 
 Ref: admissions_session.user_id > admissions_user.id
+Table admissions_supportmessage {
+  id "bigint" [pk, not null]
+  body "character varying(2000)" [not null]
+  created_at "timestamp with time zone" [not null]
+  candidate_id "bigint" [not null]
+  sender_id "bigint" [not null]
+}
+
+Ref: admissions_supportmessage.candidate_id > admissions_user.id
+Ref: admissions_supportmessage.sender_id > admissions_user.id
 Table admissions_user {
   id "bigint" [pk, not null]
   password "character varying(128)" [not null]

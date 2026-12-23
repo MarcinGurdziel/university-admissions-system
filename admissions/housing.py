@@ -146,6 +146,9 @@ def allocate_dorms(campaign, actor):
             text = 'Twój wniosek jest na liście rezerwowej. Sprawdź dalsze ogłoszenia administracji osiedla.'
         else:
             text = 'Przydział wymaga potwierdzonego miejsca na uruchomionych studiach I lub II stopnia.'
-        messages.append(Notification(user_id=row.candidate_id,title='Wynik wniosku o akademik',message=text))
+        messages.append(Notification(
+            user_id=row.candidate_id, title='Wynik wniosku o akademik', message=text,
+            destination=Notification.Destination.HOUSING, target_campaign=campaign,
+        ))
     record_notifications(messages)
     audit(actor,'housing.published',campaign.id,awarded=len(winners),requests=len(pending))

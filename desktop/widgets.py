@@ -182,7 +182,7 @@ def copy_button(text, value_fn, secondary=True):
 
 
 class NavigationButton(QPushButton):
-    """Przycisk menu bocznego z ikoną liniową i czerwoną kropką sygnalizującą nieodczytane powiadomienia."""
+    """Przycisk menu bocznego z ikoną i licznikiem nieodczytanych powiadomień."""
 
     def __init__(self, key, title, callback, unread=0):
         super().__init__(title)
@@ -204,8 +204,17 @@ class NavigationButton(QPushButton):
             painter = QPainter(self)
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor('#FF575F'))
-            painter.drawEllipse(QPointF(self.width() - 17, self.height() / 2), 4.5, 4.5)
+            font = self.font()
+            font.setPointSize(8)
+            font.setBold(True)
+            painter.setFont(font)
+            text = str(self.unread)
+            width = max(20, painter.fontMetrics().horizontalAdvance(text) + 10)
+            badge = QRectF(self.width() - width - 8, (self.height() - 20) / 2, width, 20)
+            painter.setBrush(QColor('#FFE0E6'))
+            painter.drawRoundedRect(badge, 10, 10)
+            painter.setPen(QColor('#861633'))
+            painter.drawText(badge, Qt.AlignmentFlag.AlignCenter, text)
 
 
 def box(parent=None, spacing=12, margins=0, horizontal=False):

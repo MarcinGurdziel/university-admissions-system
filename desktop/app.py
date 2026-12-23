@@ -577,9 +577,7 @@ class MainWindow(WorkflowPages, DiscoveryPages, WorkspacePages, ProfilePages, Ho
 
     def page_notifications(self):
         self.title('Powiadomienia', 'Decyzje komisji, wyniki i przypomnienia dotyczące Twoich zgłoszeń.')
-        if self.data['notifications']:
-            self.content.addWidget(button('Oznacz wszystkie jako przeczytane', lambda: self.mutate({'action': 'read_notifications'}), secondary=True))
-        else:
+        if not self.data['notifications']:
             self.content.addWidget(label('Nie masz nowych powiadomień.', 15, MUTED))
         for n in self.data['notifications']:
             f, l = card()
@@ -601,15 +599,20 @@ class MainWindow(WorkflowPages, DiscoveryPages, WorkspacePages, ProfilePages, Ho
                 message.setOpenExternalLinks(True)
             l.addWidget(message)
             l.addWidget(label(date(n['created_at']), 11, MUTED))
+            if not n['read']:
+                l.addWidget(button('Oznacz jako przeczytane',
+                                   lambda ident=n['id']: self.mutate({'action': 'read_notification', 'id': ident}), secondary=True))
             self.content.addWidget(f)
         self.content.addStretch()
 
 
 
-    def export(self):
-        path, _ = QFileDialog.getSaveFileName(self, 'Zapisz listę przyjętych', 'przyjeci.csv', 'CSV (*.csv)')
+    def export(self, offer_id):
+        path, _ = QFileDialog.getSaveFileName(self, 'Zapisz listę przyjętych', f'przyjeci-oferta-{offer_id}.csv', 'CSV (*.csv)')
         if path:
-            self.run(lambda: self.client.request('/export' + self.campaign_query(), binary=True), lambda data: Path(path).write_bytes(data), 'Przygotowanie eksportu…')
+            query = self.campaign_query()
+            url = f"/export{query}{'&' if query else '?'}offer_id={offer_id}"
+            self.run(lambda: self.client.request(url, binary=True), lambda data: Path(path).write_bytes(data), 'Przygotowanie eksportu…')
 
     def backup(self):
         path, _ = QFileDialog.getSaveFileName(self, 'Zapisz kopię bazy i dokumentów', 'rekrutacja-kopia.zip', 'Archiwum ZIP (*.zip)')
@@ -619,6 +622,7 @@ class MainWindow(WorkflowPages, DiscoveryPages, WorkspacePages, ProfilePages, Ho
     def publication_dialog(self, offer):
         def show(data):
             d = FormDialog(self, 'Opublikowane listy • ' + offer['name'], 'Każda wersja pozostaje w historii. Zmiana wyniku tworzy nową publikację.', 930)
+            d.buttons.addWidget(button('Pobierz listę przyjętych (CSV)', lambda: self.export(offer['id']), secondary=True))
             if not data:
                 d.form.addWidget(label('Brak opublikowanej listy.', 15, MUTED))
             for publication in data:

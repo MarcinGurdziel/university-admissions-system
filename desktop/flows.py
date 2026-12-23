@@ -285,13 +285,14 @@ class WorkflowPages:
         d=dialog(self,'Ranking na żywo',f"{offer['name']} • {offer['degree_label']} • {offer['mode_label']}",980,accent=offer['color'])
         caption=label('Pobieranie…',14,MUTED,wrap=True); d.form.addWidget(caption)
         t=table(['Miejsce','Kandydat','Wynik','Prognoza','Obecny status'],[],1); t.setMinimumHeight(420); d.form.addWidget(t)
-        pending={'busy':False}
+        pending={'busy':False, 'shown':None}
         def fetch():
             if pending['busy']: return
             pending['busy']=True
             def done(data):
                 pending['busy']=False
-                if not isValid(d): return
+                if not isValid(d) or data == pending['shown']: return
+                pending['shown'] = data
                 caption.setText(f"Tura {data['round']} • dostępne miejsca: {data['available']} • w granicy przyjęcia: {data['qualified']} • oczekuje na weryfikację: {data['pending']}\nPodgląd aktualizowany co 5 sekund. Nadmiar z remisów: {data['overflow']}.")
                 rows=data['rows']; t.setRowCount(len(rows))
                 for i,r in enumerate(rows):
@@ -299,6 +300,7 @@ class WorkflowPages:
                         item=QTableWidgetItem(str(v)); item.setBackground(QColor('#EDF7F1' if r['selected'] else '#FFF6E8')); t.setItem(i,j,item)
             def fail(error):
                 pending['busy']=False
+                pending['shown']=None
                 if isValid(caption): caption.setText(error)
             self.tasks.append(asynchronously(lambda:self.client.request(f"/ranking/{offer['id']}"),done,fail))
         timer=QTimer(d); timer.timeout.connect(fetch); timer.start(5000); fetch(); d.resize(980,720); d.exec(); timer.stop()
@@ -492,6 +494,21 @@ class WorkflowPages:
         row.addLayout(info, 1)
         l.addLayout(row)
         d.form.addWidget(frame)
+        d.exec()
+
+    def change_password_dialog(self):
+        d = dialog(self, 'Zmień hasło', 'Po zmianie hasła pozostałe sesje tego konta zostaną zakończone.')
+        current = field(d.form, 'Aktualne hasło', secret=True)
+        password = field(d.form, 'Nowe hasło (min. 10 znaków)', secret=True)
+        confirmation = field(d.form, 'Powtórz nowe hasło', secret=True)
+
+        def save():
+            self.mutate({
+                'action': 'change_password', 'current_password': current.text(),
+                'new_password': password.text(), 'confirmation': confirmation.text(),
+            }, d, lambda _: QMessageBox.information(self, 'Hasło zmienione', 'Pozostałe sesje zostały zakończone.'))
+
+        d.buttons.addWidget(button('Zapisz nowe hasło', save))
         d.exec()
 
     def security(self):

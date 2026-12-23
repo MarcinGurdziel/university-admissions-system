@@ -9,9 +9,9 @@
   </div>
 </div>
 
-<div class="card">
-  <div style="display:flex; justify-content:space-between; align-items:center; gap:20px; flex-wrap:wrap;">
-    <div style="flex:1; min-width:260px;">
+<div id="wynik-akademika" class="card{% if housing.request.status == 'awarded' %} housing-award{% endif %}">
+  <div class="housing-status">
+    <div class="housing-status-text">
       <h2 class="card-title">Twój wniosek</h2>
       <span class="chip {% if housing.request and housing.request.status == 'awarded' %}chip-teal{% elif housing.request %}chip-info{% else %}chip-muted{% endif %}" style="margin-bottom:8px;">
         {% if housing.request %}{{ housing.request.label }}{% else %}Brak wniosku{% endif %}

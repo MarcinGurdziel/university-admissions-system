@@ -337,6 +337,7 @@ def nav_sections_for_role(role, unread=0):
                 ('profile', 'Mój profil', '/profil', 0),
                 ('housing', 'Akademiki', '/akademiki', 0),
                 ('notifications', 'Powiadomienia', '/powiadomienia', unread),
+                ('faq', 'FAQ i kontakt', '/faq', 0),
             ]),
             ('Poznaj uczelnię', [
                 ('discover', 'Odkryj PK', '/odkryj', 0),
@@ -352,6 +353,7 @@ def nav_sections_for_role(role, unread=0):
                 ('commission_review', 'Weryfikacja zgłoszeń', '/komisja/weryfikacja', 0),
                 ('commission_offers', 'Kierunki i listy', '/komisja/kierunki', 0),
                 ('commission_ranking', 'Ranking na żywo', '/komisja/ranking', 0),
+                ('commission_support', 'Rozmowy z kandydatami', '/komisja/rozmowy', 0),
                 ('timeline', 'Harmonogram', '/harmonogram', 0),
                 ('thresholds', 'Progi rekrutacyjne', '/progi', 0),
                 ('commission_housing', 'Akademiki', '/komisja/akademiki', 0),
@@ -364,6 +366,7 @@ def nav_sections_for_role(role, unread=0):
             ('catalog', 'Kierunki studiów', '/kierunki', 0),
             ('timeline', 'Harmonogram', '/harmonogram', 0),
             ('thresholds', 'Progi rekrutacyjne', '/progi', 0),
+            ('faq', 'FAQ i kontakt', '/faq', 0),
             ('campus', 'Życie na PK', '/zycie-na-pk', 0),
             ('lecturers', 'Poznaj wykładowców', '/wykladowcy', 0),
             ('krakow', 'Poznaj Kraków', '/krakow', 0),

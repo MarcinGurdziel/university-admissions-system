@@ -26,6 +26,8 @@ import start
 
 settings = config()
 settings['db_port'] = db_port
+# Wymuś przypadek, w którym parser mógł potraktować hasło jako opcję.
+settings['demo_password'] = '-' + settings['demo_password']
 (runtime / 'local.json').write_text(json.dumps(settings), encoding='utf-8')
 results = {}
 errors = []

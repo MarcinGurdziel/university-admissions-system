@@ -173,7 +173,8 @@ def initialize():
     from django.core.management import call_command
     from django.db import connection
     call_command('migrate', interactive=False, verbosity=0)
-    call_command('seed_demo', password=cfg['demo_password'], verbosity=0)
+    # Zapis --password=wartość działa także dla hasła zaczynającego się od myślnika.
+    call_command('seed_demo', f"--password={cfg['demo_password']}", verbosity=0)
     with connection.cursor() as cursor:
         from psycopg import sql
         cursor.execute(sql.SQL('GRANT CONNECT ON DATABASE {} TO pk_app').format(sql.Identifier(os.environ['PK_DB_NAME'])))

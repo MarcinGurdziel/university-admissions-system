@@ -27,7 +27,7 @@ if [ -n "${DATABASE_MIGRATION_URL:-}" ]; then
     DATABASE_URL="${DATABASE_MIGRATION_URL}" python manage.py migrate --noinput
     if [ "${PK_SEED_DEMO:-0}" = "1" ]; then
         echo "[pk-admissions-core] Ensuring idempotent demo seed..."
-        DATABASE_URL="${DATABASE_MIGRATION_URL}" python manage.py seed_demo --password "${PK_DEMO_PASSWORD:-DemoPass2027!}"
+        DATABASE_URL="${DATABASE_MIGRATION_URL}" python manage.py seed_demo --password="${PK_DEMO_PASSWORD:-DemoPass2027!}"
     fi
     if [ -n "${PK_APP_DB_PASSWORD:-}" ]; then
         echo "[pk-admissions-core] Configuring least-privilege PostgreSQL role (${PK_APP_DB_USER:-pk_app})..."
@@ -37,7 +37,7 @@ else
     python manage.py migrate --noinput
     if [ "${PK_SEED_DEMO:-0}" = "1" ]; then
         echo "[pk-admissions-core] Ensuring idempotent demo seed..."
-        python manage.py seed_demo --password "${PK_DEMO_PASSWORD:-DemoPass2027!}"
+        python manage.py seed_demo --password="${PK_DEMO_PASSWORD:-DemoPass2027!}"
     fi
 fi
 

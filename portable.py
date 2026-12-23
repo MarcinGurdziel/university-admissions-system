@@ -74,17 +74,6 @@ def environment(owner=False):
     return cfg
 
 
-def _set_pg_port(cluster, port):
-    """Aktualizuje numer portu w pliku postgresql.conf po automatycznej zmianie zajętego portu bazy."""
-    conf_path = cluster / 'postgresql.conf'
-    if not conf_path.is_file():
-        return
-    lines = conf_path.read_text(encoding='utf-8').splitlines()
-    updated = [line for line in lines if not line.strip().startswith('port =')]
-    updated.append(f'port = {int(port)}')
-    conf_path.write_text('\n'.join(updated) + '\n', encoding='utf-8')
-
-
 def _running_pid_port(cluster, owner_password):
     """Sprawdza na podstawie postmaster.pid, czy klaster PostgreSQL już działa i akceptuje połączenia pk_owner."""
     pid_file = cluster / 'postmaster.pid'
@@ -140,10 +129,11 @@ def start_database():
         if chosen_port != cfg['db_port']:
             cfg['db_port'] = chosen_port
             (DATA / 'local.json').write_text(json.dumps(cfg, indent=2), encoding='utf-8')
-            _set_pg_port(cluster, chosen_port)
         # Demon nie może dziedziczyć przechwyconego potoku (PIPE), bo communicate() czekałoby w nieskończoność na EOF.
+        # Port dla tego startu musi obowiązywać również przy rozbieżnych ustawieniach istniejącego klastra.
         with (DATA / 'postgres-start.log').open('a', encoding='utf-8') as log:
             subprocess.run([str(PG / 'pg_ctl.exe'), '-D', str(cluster), '-l', str(DATA / 'postgres.log'),
+                            '-o', f'-p {chosen_port}',
                             '-w', '-t', '45', 'start'], stdout=log, stderr=log, stdin=subprocess.DEVNULL,
                             env=_pg_env(), creationflags=HIDDEN, check=True, timeout=60)
     conn = psycopg.connect(host='127.0.0.1', port=cfg['db_port'], user='pk_owner',

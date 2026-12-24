@@ -7,6 +7,7 @@ from admissions.campus import HOUSING_FEES, HOUSING_MAP, HOUSING_URL
 from .campus_map import CampusMap
 from .discover import website
 from .pages import date
+from .theme import DARK_BORDER, DARK_PANEL, set_themed_style
 from .widgets import MUTED, NAVY, box, button, card, chip, label
 
 TEAL = '#147D69'
@@ -96,9 +97,12 @@ class HousingPages:
             status_fields.addWidget(label('W tej edycji zakończono rozpatrywanie wniosków.', 13, MUTED, wrap=True))
         summary = QFrame()
         summary.setObjectName('housing-residence-summary')
-        summary.setStyleSheet(
+        set_themed_style(
+            summary,
             'QFrame#housing-residence-summary { border:1px solid #D7E8ED; border-radius:12px; '
-            'background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #EAF2FA,stop:1 #EDF7F3); }'
+            'background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #EAF2FA,stop:1 #EDF7F3); }',
+            f'QFrame#housing-residence-summary {{ border:1px solid {DARK_BORDER}; border-radius:12px; '
+            'background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #1C3049,stop:1 #1C3B3D); }',
         )
         summary_row = box(summary, horizontal=True, margins=12, spacing=8)
         summary_row.addWidget(ResidenceIllustration())
@@ -208,7 +212,6 @@ class HousingPages:
             seats = max(1, int(dorm['seats']))
             item_box = QFrame()
             item_box.setObjectName('dormRow')
-            item_box.setStyleSheet('QFrame#dormRow { background:#F8FAFD; border:1px solid #E6EDF6; border-radius:10px; }')
             ib = box(item_box, margins=11, spacing=5)
             top = box(horizontal=True, spacing=8)
             top.addWidget(label(f"{dorm['code']} · {dorm['name']}", 14, NAVY, True), 1)
@@ -216,7 +219,7 @@ class HousingPages:
             if self.role == 'admin':
                 from .cms_dialogs import open_dorm_edit_dialog
                 edit_btn = button('Edytuj', lambda _=False, dm=dorm: open_dorm_edit_dialog(self, dm), secondary=True)
-                edit_btn.setStyleSheet('QPushButton { background:white; color:#003571; border:1px solid #C8D7E8; border-radius:7px; padding:3px 10px; font-size:11px; font-weight:600; } QPushButton:hover { background:#EAF2FA; }')
+                edit_btn.setStyleSheet('QPushButton { border-radius:7px; padding:3px 10px; font-size:11px; font-weight:600; }')
                 top.addWidget(edit_btn)
             ib.addLayout(top)
             ib.addWidget(label(f"{dorm['address']} — {dorm['description']}", 11, MUTED, wrap=True))
@@ -225,7 +228,9 @@ class HousingPages:
             bar.setValue(min(used, seats))
             bar.setTextVisible(False)
             bar.setFixedHeight(6)
-            bar.setStyleSheet('QProgressBar { border:none; border-radius:3px; background:#E4ECF6; } QProgressBar::chunk { border-radius:3px; background:#0F6A58; }')
+            set_themed_style(bar,
+                             'QProgressBar { border:none; border-radius:3px; background:#E4ECF6; } QProgressBar::chunk { border-radius:3px; background:#0F6A58; }',
+                             f'QProgressBar {{ border:none; border-radius:3px; background:{DARK_PANEL}; }} QProgressBar::chunk {{ border-radius:3px; background:#48B9A4; }}')
             ib.addWidget(bar)
             fields.addWidget(item_box)
         fields.addStretch()

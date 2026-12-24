@@ -46,9 +46,9 @@ class CampusMap(QWidget):
     def attribution(self):
         item = label('', 10, MUTED, wrap=True)
         item.setTextFormat(Qt.TextFormat.RichText)
-        sources = '<a style="color:#53667E;" href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> · ODbL'
+        sources = '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> · ODbL'
         if self.overview:
-            sources += ' · <a style="color:#53667E;" href="https://www.naturalearthdata.com/">Natural Earth</a>'
+            sources += ' · <a href="https://www.naturalearthdata.com/">Natural Earth</a>'
         item.setText(sources)
         item.linkActivated.connect(lambda url: QDesktopServices.openUrl(QUrl(url)))
         return item

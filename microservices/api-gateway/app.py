@@ -32,7 +32,7 @@ HOP_BY_HOP = frozenset({
 # Reguły routingu Strangler Fig: ścieżki kierowane do jądra domenowego (pk-admissions-core) vs klienta webowego.
 STRANGLER_CORE_EXACT = frozenset({
     '/rejestracja', '/odzyskiwanie', '/harmonogram', '/profil', '/zgloszenia',
-    '/akademiki', '/powiadomienia', '/bezpieczenstwo', '/sync', '/edycja', '/faq',
+    '/akademiki', '/powiadomienia', '/bezpieczenstwo', '/wyglad', '/sync', '/edycja', '/faq',
 })
 STRANGLER_CORE_PREFIXES = (
     '/api/', '/assets/', '/static/',

@@ -4267,6 +4267,11 @@
         "name": "is_demo",
         "type": "boolean",
         "required": true
+      },
+      {
+        "name": "theme",
+        "type": "character varying(5)",
+        "required": true
       }
     ],
     "constraints": [
@@ -4293,10 +4298,18 @@
         "columns": [
           "username"
         ]
+      },
+      {
+        "name": "user_theme_option",
+        "kind": "c",
+        "definition": "CHECK (((theme)::text = ANY ((ARRAY['light'::character varying, 'dark'::character varying])::text[])))",
+        "columns": [
+          "theme"
+        ]
       }
     ],
     "category": "operational",
-    "fd": "id -> password, last_login, is_superuser, username, first_name, last_name, is_staff, is_active, date_joined, email, role, recovery_hash, totp_secret, totp_pending, totp_last_step, is_demo",
+    "fd": "id -> password, last_login, is_superuser, username, first_name, last_name, is_staff, is_active, date_joined, email, role, recovery_hash, totp_secret, totp_pending, totp_last_step, is_demo, theme",
     "candidate_keys": [
       [
         "email"
@@ -4330,7 +4343,8 @@
           "totp_secret",
           "totp_pending",
           "totp_last_step",
-          "is_demo"
+          "is_demo",
+          "theme"
         ]
       },
       {
@@ -4353,7 +4367,8 @@
           "totp_secret",
           "totp_pending",
           "totp_last_step",
-          "is_demo"
+          "is_demo",
+          "theme"
         ]
       },
       {
@@ -4376,7 +4391,8 @@
           "totp_secret",
           "totp_pending",
           "totp_last_step",
-          "is_demo"
+          "is_demo",
+          "theme"
         ]
       }
     ],
@@ -4448,6 +4464,10 @@
         [
           "id",
           "is_demo"
+        ],
+        [
+          "id",
+          "theme"
         ]
       ],
       "lossless_basis": "Each intersection is the primary key; an existence anchor preserves rows with absent optional facts.",

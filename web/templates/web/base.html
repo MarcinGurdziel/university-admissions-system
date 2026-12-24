@@ -1,5 +1,5 @@
 {% load pk_icons %}<!DOCTYPE html>
-<html lang="pl">
+<html lang="pl" data-theme="{{ web_user.theme|default:'light' }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/static/web/css/app.css">
   <script defer src="/static/web/vendor/htmx.min.js"></script>
   <script defer src="/static/web/vendor/alpine.min.js"></script>
+  {% if web_user %}<script defer src="/static/web/js/theme.js"></script>{% endif %}
   {% block head %}{% endblock %}
 </head>
 <body x-data="{
@@ -90,14 +91,14 @@
           {% if web_user %}
             <div class="user-menu" @click.outside="accountOpen = false">
               <button type="button" class="user-menu-btn" @click="accountOpen = !accountOpen"
-                      :aria-expanded="accountOpen.toString()" aria-haspopup="menu" aria-label="Menu konta">
+                      :aria-expanded="accountOpen.toString()" aria-controls="account-options" aria-label="Menu konta">
                 <span class="user-avatar" aria-hidden="true">{{ web_user.first_name|slice:":1" }}{{ web_user.last_name|slice:":1" }}</span>
                 <span class="user-menu-name">{{ web_user.first_name }} {{ web_user.last_name }}</span>
                 <span class="user-role-tag">{{ web_user.get_role_display }}</span>
                 <span style="font-size:10px; color:var(--pk-muted);" aria-hidden="true">▾</span>
               </button>
 
-              <div class="user-dropdown" x-show="accountOpen" x-cloak role="menu">
+              <div class="user-dropdown" id="account-options" x-show="accountOpen" x-cloak>
                 <div class="user-dropdown-head">
                   <div class="user-dropdown-name">{{ web_user.first_name }} {{ web_user.last_name }}</div>
                   <div class="user-dropdown-sub">{{ web_user.email }} · {{ web_user.get_role_display }}</div>
@@ -121,17 +122,20 @@
                 {% endif %}
 
                 {% if web_role == 'candidate' %}
-                  <a class="user-dropdown-item" href="/profil" role="menuitem">
+                  <a class="user-dropdown-item" href="/profil">
                     {% nav_icon 'profile' 16 %} <span>Mój profil</span>
                   </a>
                 {% endif %}
-                <a class="user-dropdown-item" href="/bezpieczenstwo" role="menuitem">
-                    {% nav_icon 'security' 16 %} <span>Hasło i bezpieczeństwo</span>
+                <a class="user-dropdown-item" href="/bezpieczenstwo">
+                    {% nav_icon 'security' 16 %} <span>Ustawienia konta</span>
                 </a>
+                <div class="user-dropdown-section">
+                  {% include "web/partials/theme_picker.html" %}
+                </div>
                 <div class="user-dropdown-divider"></div>
                 <form method="post" action="/wyloguj" style="margin:0;">
                   {% csrf_token %}
-                  <button type="submit" class="user-dropdown-item user-dropdown-item--danger" role="menuitem">
+                  <button type="submit" class="user-dropdown-item user-dropdown-item--danger">
                     <span>← Wyloguj się</span>
                   </button>
                 </form>
@@ -166,7 +170,7 @@
   <div class="modal-backdrop" x-show="aboutOpen" x-cloak @click.self="aboutOpen = false" role="dialog" aria-modal="true" aria-label="O aplikacji Rekrutacja PK">
     <div class="modal-card">
       <div style="display:flex; align-items:center; gap:14px; margin-bottom:14px;">
-        <div style="width:52px; height:52px; border-radius:10px; border:1px solid var(--pk-border); display:flex; align-items:center; justify-content:center; padding:6px;">
+        <div class="sidebar-logo">
           <img src="/assets/pk.png" alt="Sygnet PK" style="width:36px; height:36px; object-fit:contain;">
         </div>
         <div>

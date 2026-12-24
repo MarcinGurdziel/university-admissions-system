@@ -2,7 +2,7 @@
 {% block title %}Weryfikacja · {{ app.candidate }}{% endblock %}
 {% block content %}
 <div class="btn-row" style="margin-bottom:14px; justify-content:space-between;">
-  <a href="/komisja/weryfikacja" class="btn btn-secondary btn-sm">← Wróć do kolejki weryfikacji</a>
+  <a href="/komisja/weryfikacja{% if queue_query %}?{{ queue_query }}{% endif %}" class="btn btn-secondary btn-sm">← Wróć do kolejki weryfikacji</a>
   <div class="btn-row">
     <a href="/komisja/ranking/{{ app.offer_id }}" class="btn btn-secondary btn-sm">Ranking tej oferty</a>
     {% if can_correct %}
@@ -37,7 +37,7 @@
         <div class="alert alert-warn" style="margin-top:10px; margin-bottom:0;">Ostatni komentarz: {{ app.feedback }}</div>
       {% endif %}
       {% if app.photo and not app.photo_approved and can_review %}
-        <form method="post" action="/komisja/weryfikacja/{{ app.id }}" style="margin-top:10px;">
+        <form method="post" action="{{ detail_url }}" style="margin-top:10px;">
           {% csrf_token %}
           <input type="hidden" name="op" value="approve_photo">
           <input type="hidden" name="expected_revision" value="{{ app.revision }}">
@@ -53,7 +53,7 @@
   <div class="card">
     <h2 class="card-title">Załączone dokumenty i punktacja kandydata</h2>
     {% for doc in app.documents %}
-      <div style="border-top:1px solid #EEF2F7; padding:10px 0; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+      <div style="border-top:1px solid var(--pk-divider); padding:10px 0; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
         <div>
           <strong>{{ doc.label }}</strong>
           <div class="field-hint">v{{ doc.revision }} · {{ doc.name }}{% if doc.from_profile %} · z profilu{% endif %}</div>
@@ -68,14 +68,14 @@
     {% endfor %}
 
     {% if app.portfolio_url %}
-      <div style="border-top:1px solid #EEF2F7; padding:10px 0;">
+      <div style="border-top:1px solid var(--pk-divider); padding:10px 0;">
         <strong>Link do portfolio:</strong>
         <a href="{{ app.portfolio_url }}" target="_blank" rel="noopener noreferrer">{{ app.portfolio_url }} ↗</a>
       </div>
     {% endif %}
 
     {% if app.preview %}
-      <div class="card card-tight" style="background:#F5F9FF; border-color:#D6E4F4; margin-top:12px; margin-bottom:0;">
+      <div class="card card-tight" style="background:var(--pk-soft); border-color:var(--pk-info-border); margin-top:12px; margin-bottom:0;">
         <div class="btn-row" style="justify-content:space-between; margin-bottom:4px;">
           <span class="field-hint">Punktacja kandydata (ze złożonej migawki danych)</span>
           {% if app.preview.policy %}<span class="chip chip-muted">{{ app.preview.policy }}</span>{% endif %}
@@ -119,7 +119,7 @@
         {% else %}Zgłoszenie w obecnym stanie ({{ app.status_label }}) nie podlega weryfikacji.{% endif %}
       </div>
     {% else %}
-      <form method="post" action="/komisja/weryfikacja/{{ app.id }}"
+      <form method="post" action="{{ detail_url }}"
             x-data="{ matches: {{ app.payment_approved|yesno:'true,false' }}, amount: '' }">
         {% csrf_token %}
         <input type="hidden" name="expected_revision" value="{{ app.revision }}">

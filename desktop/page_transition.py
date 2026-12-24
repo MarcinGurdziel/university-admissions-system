@@ -6,6 +6,7 @@ from PySide6.QtGui import QColor, QPainter, QPixmap
 from PySide6.QtWidgets import QWidget
 
 from .widgets import PAGE_BACKGROUND
+from .theme import DARK_PAGE, theme_value
 
 
 class PageTransition(QWidget):
@@ -29,7 +30,7 @@ class PageTransition(QWidget):
         scale = widget.devicePixelRatioF()
         frame = QPixmap(ceil(widget.width() * scale), ceil(widget.height() * scale))
         frame.setDevicePixelRatio(scale)
-        frame.fill(QColor(PAGE_BACKGROUND))
+        frame.fill(QColor(theme_value(PAGE_BACKGROUND, DARK_PAGE)))
         widget.render(frame)
         return frame
 
@@ -67,7 +68,7 @@ class PageTransition(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         area = QRectF(self.rect())
-        painter.fillRect(area, QColor(PAGE_BACKGROUND))
+        painter.fillRect(area, QColor(theme_value(PAGE_BACKGROUND, DARK_PAGE)))
         if self.outgoing is not None:
             painter.drawPixmap(area, self.outgoing, QRectF(self.outgoing.rect()))
         if self.incoming is not None:

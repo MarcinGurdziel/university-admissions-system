@@ -126,6 +126,7 @@ Przy zachowaniu pełnej zgodności z wymaganiami `F01–F20`, `N01–N10`, braki
 |---|---|
 | F01, F02, N03 · Konto | Zmiana hasła wymaga aktualnego hasła. Po zapisie działa bieżąca sesja i wygasają pozostałe. Blokada w panelu administratora kończy sesje, odrzuca nowe logowania i zapisuje powód w audycie. |
 | F03, F06, N06 · Katalog i formularze | Akcja utworzenia szkicu jest u góry dostępnej oferty. Przy szerokości 375 px główne widoki kandydata i komisji pozostają czytelne bez poziomego przesuwania całej strony. Po sugestii Geoportalu formularz zachowuje wpisany adres, a przycisk zmienia kod pocztowy. |
+| N06 · Wygląd | Kandydat i komisja w portalu oraz administrator w aplikacji desktopowej mogą wybrać jasny lub ciemny motyw. Po ponownym zalogowaniu widoczny jest motyw zapisany na tym koncie. Oba motywy zachowują oznaczenia kolorystyczne wydziałów. |
 | F16 · Pokrewne kierunki | W trakcie naboru panel złożonego zgłoszenia na I stopień może wskazać do trzech innych kierunków z tej edycji. Dla każdej propozycji widać wspólną dopuszczoną kwalifikację zawodową. Stan zapisów podaje karta oferty. |
 | F17 · Powiadomienia | Odczyt zmienia stan wyłącznie wybranej wiadomości kandydata i aktualizuje licznik. Nowe powiadomienia rekrutacyjne, mieszkaniowe i odpowiedzi komisji prowadzą do odpowiedniego miejsca w portalu. |
 | F18, N02 · Moderacja | Administrator może usunąć zgłoszenie spoza publikacji w trwającym naborze. Zgłoszenie z opublikowanej listy można wycofać, zachowując pozycję i wersję listy. Zakończone rozstrzygnięcia pozostają w archiwum. |

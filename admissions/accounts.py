@@ -1,4 +1,4 @@
-"""Zmiana hasła i moderacja kont z zachowaniem historii rozstrzygnięć."""
+"""Ustawienia konta i moderacja z zachowaniem historii rozstrzygnięć."""
 from django.contrib.auth.password_validation import validate_password
 from django.db import transaction
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -11,6 +11,14 @@ def directory_accounts():
     return User.objects.exclude(email__startswith='synthetic').exclude(
         is_demo=True, email__startswith='demo.c', email__endswith='@demo.local',
     ).order_by('-is_active', 'role', 'email')
+
+
+def set_theme(user, theme):
+    if theme not in User.Theme.values:
+        raise ValidationError('Wybierz jasny lub ciemny motyw.')
+    if not User.objects.filter(pk=user.pk, is_active=True).update(theme=theme):
+        raise PermissionDenied('Sesja została zakończona. Zaloguj się ponownie.')
+    return theme
 
 
 @transaction.atomic

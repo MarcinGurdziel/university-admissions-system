@@ -8,8 +8,8 @@
   </div>
 </div>
 {% for g in groups %}
-  <section class="card card-timeline">
-    <h2 style="margin:0 0 20px; font-size:22px; font-weight:700; color:{{ g.color }};">{{ g.label }}</h2>
+  <section class="card card-timeline faculty-accent" style="--faculty-color:{{ g.color }};">
+    <h2 class="faculty-ink" style="margin:0 0 20px; font-size:22px; font-weight:700;">{{ g.label }}</h2>
     {% for r in g.rounds %}
       <div class="tl-round">
         <div class="tl-head">
@@ -19,7 +19,7 @@
 
         <div class="tl-track-wrap" role="img" aria-label="Tura {{ r.number }}: zapisy {{ r.start_short }} – {{ r.cutoff_short }}, potwierdzenia do {{ r.end_short }}">
           <div class="tl-track">
-            <div class="tl-seg-apply" style="width:{{ r.split_pct }}%; background:{{ g.bar_tint }};">
+            <div class="tl-seg-apply" style="width:{{ r.split_pct }}%; --timeline-apply:{{ g.bar_tint }};">
               <span class="pk-marquee-box">Przyjmowanie zgłoszeń</span>
             </div>
             <div class="tl-seg-confirm" style="width:{{ r.confirm_pct }}%;">
@@ -27,9 +27,9 @@
             </div>
           </div>
 
-          <span class="tl-dot" style="left:0%; border-color:{% if r.done_start %}{{ g.color }}{% else %}#B7C7DA{% endif %}; background:{% if r.done_start %}{{ g.color }}{% else %}#fff{% endif %};"></span>
-          <span class="tl-dot" style="left:{{ r.split_pct }}%; border-color:{% if r.done_cutoff %}{{ g.color }}{% else %}#B7C7DA{% endif %}; background:{% if r.done_cutoff %}{{ g.color }}{% else %}#fff{% endif %};"></span>
-          <span class="tl-dot" style="left:100%; border-color:{% if r.done_end %}{{ g.color }}{% else %}#B7C7DA{% endif %}; background:{% if r.done_end %}{{ g.color }}{% else %}#fff{% endif %};"></span>
+          <span class="tl-dot{% if r.done_start %} tl-dot-done{% endif %}" style="left:0%;"></span>
+          <span class="tl-dot{% if r.done_cutoff %} tl-dot-done{% endif %}" style="left:{{ r.split_pct }}%;"></span>
+          <span class="tl-dot{% if r.done_end %} tl-dot-done{% endif %}" style="left:100%;"></span>
 
           {% if r.now_pct %}
             <span class="tl-now" style="left:{{ r.now_pct }}%;" title="Bieżący czas naboru: {{ campaign_now_fmt }}"></span>

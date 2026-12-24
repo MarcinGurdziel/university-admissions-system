@@ -47,7 +47,7 @@ def exception_handler(exc, context):
 def user_data(user):
     return {'id': user.id, 'email': user.email, 'first_name': user.first_name,
             'last_name': user.last_name, 'role': user.role, 'role_label': user.get_role_display(),
-            'totp_enabled': bool(user.totp_secret), 'is_active': user.is_active}
+            'totp_enabled': bool(user.totp_secret), 'is_active': user.is_active, 'theme': user.theme}
 
 
 @api_view(['GET'])
@@ -786,6 +786,8 @@ def action(request):
         accounts.change_password(user, request.auth.pk, data.get('current_password'), data.get('new_password'),
                                  data.get('confirmation'))
         return Response({'ok': True})
+    elif name == 'set_theme':
+        return Response({'theme': accounts.set_theme(user, data.get('theme'))})
     elif name in ('admin_block_account', 'admin_unblock_account', 'admin_remove_application'):
         services.require_staff(user, admin=True)
         reason = str(data.get('reason') or '').strip()

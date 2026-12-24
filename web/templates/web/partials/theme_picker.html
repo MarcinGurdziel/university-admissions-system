@@ -1,0 +1,14 @@
+{% load pk_icons %}
+<form class="theme-form" data-theme-form method="post" action="{% url 'web-theme' %}">
+  {% csrf_token %}
+  <input type="hidden" name="next" value="{{ request.get_full_path }}">
+  <div class="theme-options" role="group" aria-label="Motyw kolorystyczny">
+    <button type="submit" name="theme" value="light" aria-pressed="{% if web_user.theme == 'dark' %}false{% else %}true{% endif %}">
+      {% nav_icon 'sun' 16 %} Jasny
+    </button>
+    <button type="submit" name="theme" value="dark" aria-pressed="{% if web_user.theme == 'dark' %}true{% else %}false{% endif %}">
+      {% nav_icon 'moon' 16 %} Ciemny
+    </button>
+  </div>
+  <p class="theme-error" role="status" hidden></p>
+</form>

@@ -30,6 +30,7 @@ class User {
   date_joined: DateTimeField
   email: CharField
   role: CharField
+  theme: CharField
   recovery_hash: CharField
   totp_secret: CharField
   totp_pending: CharField

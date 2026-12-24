@@ -17,6 +17,9 @@ from .campus import ACCOUNTS, ADAPCIAK, DELTA, DEPARTMENT_PLANS, SCHEDULES, WELC
 from .mailing import record_notifications
 
 
+BATCH_OPERATION_LIMIT = 250
+
+
 def current_campaign():
     return Campaign.objects.order_by('-start', '-id').first()
 
@@ -647,8 +650,9 @@ def batch_operation(user, operation, identifiers, data, preview=False):
         raise ValidationError('Nieznana operacja zbiorcza.')
     if operation == 'confirm_demo':
         require_staff(user, admin=True)
-    if not isinstance(identifiers, list) or not identifiers or len(identifiers) > 250 or any(type(i) is not int or not 0 < i < 2**63 for i in identifiers):
-        raise ValidationError('Wybierz od 1 do 250 pozycji.')
+    if (not isinstance(identifiers, list) or not 1 <= len(identifiers) <= BATCH_OPERATION_LIMIT
+            or any(type(i) is not int or not 0 < i < 2**63 for i in identifiers)):
+        raise ValidationError(f'Wybierz od 1 do {BATCH_OPERATION_LIMIT} pozycji.')
     results = []
     with transaction.atomic():
         for ident in sorted(set(identifiers)):

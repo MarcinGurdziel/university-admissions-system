@@ -12,13 +12,22 @@ class User(AbstractUser):
         CANDIDATE = 'candidate', 'Kandydat'
         COMMISSION = 'commission', 'Komisja rekrutacyjna'
         ADMIN = 'admin', 'Administrator'
+
+    class Theme(models.TextChoices):
+        LIGHT = 'light', 'Jasny'
+        DARK = 'dark', 'Ciemny'
+
     email = models.EmailField(unique=True)
     role = models.CharField(max_length=12, choices=Role.choices, default=Role.CANDIDATE)
+    theme = models.CharField(max_length=5, choices=Theme.choices, default=Theme.LIGHT)
     recovery_hash = models.CharField(max_length=128, blank=True)
     totp_secret = models.CharField(max_length=64, blank=True)
     totp_pending = models.CharField(max_length=64, blank=True)
     totp_last_step = models.BigIntegerField(default=0)
     is_demo = models.BooleanField(default=False)
+
+    class Meta(AbstractUser.Meta):
+        constraints = [models.CheckConstraint(condition=Q(theme__in=('light', 'dark')), name='user_theme_option')]
 
 
 class Session(models.Model):

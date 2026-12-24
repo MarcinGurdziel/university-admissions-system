@@ -9,10 +9,10 @@
   </div>
 </div>
 
-<form class="filter-bar"
+<form class="filter-bar commission-review-filters" method="get" action="/komisja/weryfikacja"
       hx-get="/komisja/weryfikacja"
       hx-target="#review-table-container"
-      hx-trigger="input changed delay:200ms from:input, change from:select"
+      hx-trigger="submit, input changed delay:200ms from:input, change from:select"
       hx-push-url="true"
       hx-indicator="#review-loading">
   <input type="text" name="q" value="{{ filters.q }}" placeholder="Kandydat, e-mail lub kierunek…" class="inline-input" aria-label="Szukaj zgłoszenia">
@@ -28,6 +28,7 @@
     {% endfor %}
   </select>
   <a href="/komisja/weryfikacja" class="btn btn-secondary btn-sm filter-clear-btn">Wyczyść</a>
+  <noscript><button type="submit" class="btn btn-sm">Filtruj</button></noscript>
   <span id="review-loading" class="htmx-indicator">Odświeżanie…</span>
 </form>
 

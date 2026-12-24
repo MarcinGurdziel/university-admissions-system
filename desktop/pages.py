@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QLineEdit, QMessageBox, QFileDialog, QApplication,
 from .widgets import *
 from .visuals import RoundTimeline, tint
 from .client import asynchronously
+from .theme import DARK_PANEL
 from shiboken6 import isValid
 
 DEGREES = [('I stopień', 'I'), ('II stopień', 'II'), ('Podyplomowe', 'PG')]
@@ -53,6 +54,7 @@ class WorkspacePages:
             if token != self.client.token:
                 return
             self.data, self.offers, self.threshold_rows, self.editorial = result
+            self.apply_account_theme(self.data['user'].get('theme'))
             self.sync_revision = self.data.get('revision')
             same_shell = (
                 self._shell_signature == self._compute_shell_signature()
@@ -229,7 +231,9 @@ class WorkspacePages:
             bar.setTextVisible(False)
             bar.setFixedHeight(7)
             bar.setAccessibleName(f'{name}, {value} zgłoszeń')
-            bar.setStyleSheet(f'QProgressBar {{ border:none; border-radius:3px; background:#EAF0F7; }} QProgressBar::chunk {{ border-radius:3px; background:{colors[name]}; }}')
+            style = f'QProgressBar::chunk {{ border-radius:3px; background:{colors[name]}; }}'
+            set_themed_style(bar, 'QProgressBar { border:none; border-radius:3px; background:#EAF0F7; }' + style,
+                             f'QProgressBar {{ border:none; border-radius:3px; background:{DARK_PANEL}; }}' + style)
             ranking.addWidget(bar)
         if not top:
             ranking.addWidget(label('Pojawią się po złożeniu pierwszych zgłoszeń.', 13, MUTED, wrap=True))
@@ -900,8 +904,9 @@ class WorkspacePages:
         own_sec_card, own_sec = card(16)
         own_row = box(horizontal=True, spacing=12)
         own_col = box(spacing=2)
-        own_col.addWidget(label('Hasło i bezpieczeństwo mojego konta', 15, NAVY, True))
+        own_col.addWidget(label('Ustawienia mojego konta', 15, NAVY, True))
         own_row.addLayout(own_col, 1)
+        own_row.addWidget(button('Wygląd…', self.appearance_dialog, secondary=True))
         own_row.addWidget(button('Ustawienia 2FA…', self.security, secondary=True))
         own_row.addWidget(button('Zmień hasło…', self.change_password_dialog, secondary=True))
         own_sec.addLayout(own_row)

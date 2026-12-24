@@ -90,7 +90,7 @@ def redirect_with_flash(url, message, level='success', request=None):
 
 
 _NON_PAGE_PATHS = (
-    '/sync', '/wyloguj', '/edycja', '/logowanie', '/rejestracja', '/odzyskiwanie',
+    '/sync', '/wyloguj', '/edycja', '/logowanie', '/rejestracja', '/odzyskiwanie', '/wyglad',
     '/komisja/eksport-csv', '/profil/zdjecie', '/profil/dokument', '/faq/wiadomosci', '/komisja/rozmowy/lista',
 )
 _NON_PAGE_PREFIXES = ('/pliki/', '/api/', '/zgloszenia/utworz/')

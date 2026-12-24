@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict R9hzwUB89x29VKW920wKYflqTDU83KCJt7H0yzVMF1HeXpSTp3k8luyr0kpf4AG
+\restrict MRudFvVd9tdvFbTgpMqerfOdokeENxdRtIXFH1oJAItVid3UacoyyHKgAag2xAS
 
 -- Dumped from database version 17.12
 -- Dumped by pg_dump version 17.12
@@ -1030,7 +1030,9 @@ CREATE TABLE public.admissions_user (
     totp_secret character varying(64) NOT NULL,
     totp_pending character varying(64) NOT NULL,
     totp_last_step bigint NOT NULL,
-    is_demo boolean NOT NULL
+    is_demo boolean NOT NULL,
+    theme character varying(5) NOT NULL,
+    CONSTRAINT user_theme_option CHECK (((theme)::text = ANY ((ARRAY['light'::character varying, 'dark'::character varying])::text[])))
 );
 
 
@@ -2847,5 +2849,5 @@ ALTER TABLE ONLY public.pk_offer_stats
 -- PostgreSQL database dump complete
 --
 
-\unrestrict R9hzwUB89x29VKW920wKYflqTDU83KCJt7H0yzVMF1HeXpSTp3k8luyr0kpf4AG
+\unrestrict MRudFvVd9tdvFbTgpMqerfOdokeENxdRtIXFH1oJAItVid3UacoyyHKgAag2xAS
 

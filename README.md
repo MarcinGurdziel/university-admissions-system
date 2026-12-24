@@ -144,6 +144,7 @@ Ten sam serwer Django obok `/api/*` udostępnia **Portal Webowy** (`web/`, Djang
 
 - **Gość, Kandydat i Komisja** pracują w zwykłej przeglądarce na komputerze lub telefonie — bez pobierania pakietu Windows i bez przesyłania plików `.json`.
 - **Administratorzy** korzystają z aplikacji desktopowej (na komputerze serwera oraz z innych komputerów przez LAN z kodem parowania lub przez publiczny link HTTPS z tunelu). Konto `admin` nie loguje się w portalu webowym.
+- Jasny i ciemny motyw można wybrać w **Menu konta** w portalu lub przez **Menu konta → Wygląd** w aplikacji desktopowej. Wybór zapisuje się na koncie i jest stosowany po zalogowaniu na innym urządzeniu.
 - W **Administracja → Portal webowy i połączenie zespołu** dostępny jest kod QR, przycisk **Włącz tunel HTTPS (Cloudflare)** (`cloudflared` w `vendor/cloudflared` lub w `PATH`) oraz pole na stały adres HTTPS (np. Tailscale Funnel).
 - W **Administracja → Konta, interwencje i kopie zapasowe** administrator może wyszukać dowolne konto, wygenerować użytkownikowi nowy jednorazowy kod odzyskiwania, awaryjnie wyłączyć TOTP lub wylogować aktywne sesje (każda interwencja trafia do `AuditEvent`).
 

@@ -3,6 +3,7 @@ from datetime import datetime
 from decimal import Decimal
 from math import cos, sin, pi
 from .widgets import *
+from .theme import DARK_CARD, DARK_MUTED
 
 FACULTY_COLORS = ['#65A52D', '#009548', '#FF7900', '#E76722', '#0075AC', '#00B5E8', '#00A992', '#003571', '#79479B', '#CD007B', '#EF008D']
 STATUS_COLORS = {'draft': '#64758B', 'submitted': '#2563A7', 'correction': '#A56A16',
@@ -32,8 +33,9 @@ def wr_formula():
     formula.setWordWrap(True)
     formula.setTextFormat(Qt.TextFormat.RichText)
     formula.setAccessibleName('WR to mniejsza z wartości: 1000 oraz 2 M plus 6 P jeden plus 2 P dwa plus D')
+    set_themed_style(formula, f'color:{NAVY};', f'color:{dark_text(NAVY)};')
     formula.setText(
-        '<span style="font-family:Cambria Math, Cambria, serif; font-size:23px; color:#003571;">'
+        '<span style="font-family:Cambria Math, Cambria, serif; font-size:23px;">'
         '<i>WR</i> = min (1&#8239;000; 2 · <i>M</i> + 6 · <i>P</i><sub>1</sub> + 2 · <i>P</i><sub>2</sub> + <i>D</i>)'
         '</span>'
     )
@@ -206,7 +208,9 @@ class ScoreCard(QFrame):
             for key, weight, color, name in [('M',2,'#009EE3','Matematyka'),('P1',6,'#77A43F','Pierwszy przedmiot'),('P2',2,'#714696','Drugi przedmiot'),('D',1,'#D3682B','Osiągnięcie')]:
                 f = QFrame()
                 f.setObjectName('scoreTerm')
-                f.setStyleSheet(f'QFrame#scoreTerm {{ background:{tint(color)}; border-radius:10px; border-top:4px solid {color}; }}')
+                border = f'border-radius:10px; border-top:4px solid {color};'
+                set_themed_style(f, f'QFrame#scoreTerm {{ background:{tint(color)}; {border} }}',
+                                 f'QFrame#scoreTerm {{ background:{dark_tint(color)}; {border} }}')
                 b = box(f, margins=12, spacing=6)
                 value = Decimal(str(explanation.get(key, 0)))
                 b.addWidget(label(name, 10, MUTED, wrap=True))
@@ -246,32 +250,34 @@ class RoundTimeline(QWidget):
         left, right, y = 24, self.width()-24, 74
         start, cutoff, end = [datetime.fromisoformat(self.round[k].replace('Z','+00:00')) for k in ['start','application_end','end']]
         middle = left + (right-left)*(cutoff-start).total_seconds()/(end-start).total_seconds()
+        ink = QColor(theme_value(NAVY, dark_text(NAVY)))
+        muted = QColor(theme_value(MUTED, DARK_MUTED))
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(tint(self.color,.78)))
+        p.setBrush(QColor(theme_value(tint(self.color, .78), dark_tint(self.color, .31))))
         p.drawRoundedRect(QRectF(left,y-13,middle-left,26),8,8)
-        p.setBrush(QColor('#EAE2F4'))
+        p.setBrush(QColor(theme_value('#EAE2F4', dark_tint('#714696', .37))))
         p.drawRoundedRect(QRectF(middle,y-13,right-middle,26),8,8)
-        p.setPen(QColor(NAVY))
+        p.setPen(ink)
         p.setFont(QFont('Segoe UI',12,QFont.Weight.Bold))
         p.drawText(QRectF(left,6,right-left,24),Qt.AlignmentFlag.AlignLeft,f"Tura {self.round['number']}")
         phase = 'Zakończona' if self.now >= end else 'Zapisy otwarte' if start <= self.now < cutoff else 'Wyniki i potwierdzenia' if cutoff <= self.now < end else 'Przed nami'
         p.setFont(QFont('Segoe UI',10))
-        p.setPen(QColor(MUTED))
+        p.setPen(muted)
         p.drawText(QRectF(left,6,right-left,24),Qt.AlignmentFlag.AlignRight,phase)
-        p.setPen(QColor(NAVY))
+        p.setPen(ink)
         p.drawText(QRectF(left+14,y-13,middle-left-28,26),Qt.AlignmentFlag.AlignVCenter,'Przyjmowanie zgłoszeń')
         p.drawText(QRectF(middle+12,y-13,right-middle-20,26),Qt.AlignmentFlag.AlignVCenter,'Potwierdzenia')
         for x, title, date_, done in [(left,'Start zapisów',start,self.now>=start),(middle,'Koniec zapisów',cutoff,self.now>=cutoff),(right,'Koniec tury',end,self.now>=end)]:
-            p.setPen(QPen(QColor(self.color if done else '#B7C7DA'),2))
-            p.setBrush(QColor(self.color if done else 'white'))
+            p.setPen(QPen(QColor(self.color if done else theme_value('#B7C7DA', '#7894B4')),2))
+            p.setBrush(QColor(self.color if done else theme_value('white', DARK_CARD)))
             p.drawEllipse(QPointF(x,y),6,6)
-            p.setPen(QColor(NAVY))
+            p.setPen(ink)
             rect = QRectF(max(0,min(x-100,self.width()-200)),105,200,26)
             align = Qt.AlignmentFlag.AlignLeft if x==left else Qt.AlignmentFlag.AlignRight if x==right else Qt.AlignmentFlag.AlignHCenter
             p.drawText(rect,align,title)
-            p.setPen(QColor(MUTED))
+            p.setPen(muted)
             p.drawText(rect.translated(0,26),align,date_.astimezone().strftime('%d.%m, %H:%M'))
-        p.setPen(QColor('#714696'))
+        p.setPen(QColor(theme_value('#714696', dark_text('#714696'))))
         p.drawText(QRectF(left, 158, right-left, 24), Qt.AlignmentFlag.AlignRight,
                    '◆  Ogłoszenie wyników po weryfikacji, przed końcem tury')
         if start <= self.now <= end:

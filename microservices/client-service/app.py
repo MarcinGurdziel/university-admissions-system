@@ -133,6 +133,7 @@ class WebClientApp:
 
     def _html(self, start_response, title, body_html, *, active='', user=None, csrf='', status_code=200, extra_headers=None, clock_label=''):
         role = (user or {}).get('role', '')
+        theme = 'dark' if (user or {}).get('theme') == 'dark' else 'light'
         if role == 'commission':
             primary_nav = [
                 ('commission_dash', '/komisja/pulpit', 'Pulpit komisji'),
@@ -184,7 +185,8 @@ class WebClientApp:
             uname = _esc(f"{user.get('first_name', '')} {user.get('last_name', '')}".strip() or user.get('email', ''))
             role_lbl = _esc(user.get('role_label', ''))
             top_auth = (
-                f'<a class="chip chip-muted" href="/bezpieczenstwo" title="Hasło i bezpieczeństwo">{uname} · {role_lbl}</a>'
+                f'<a class="btn btn-secondary btn-sm" href="/bezpieczenstwo" aria-label="Ustawienia konta">'
+                f'<span class="client-account-name">{uname} · {role_lbl}</span><span class="client-account-short">Konto</span></a>'
                 f'<form method="post" action="/wyloguj" style="display:inline;margin:0;">'
                 f'<input type="hidden" name="csrf" value="{_esc(csrf)}">'
                 f'<button type="submit" class="btn btn-secondary btn-sm">Wyloguj</button></form>'
@@ -203,7 +205,7 @@ class WebClientApp:
                 ' hx-trigger="every 5s" hx-swap="outerHTML" data-background-poll></div>') if role == 'candidate' else ''
 
         page = f"""<!doctype html>
-<html lang="pl">
+<html lang="pl" data-theme="{theme}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -376,8 +378,9 @@ class WebClientApp:
             for variants in groups.values():
                 offer = variants[0]
                 cards.append(
-                    f'<article class="prog-card" style="border-top:4px solid {_esc(offer["color"])};"><div class="prog-body">'
-                    f'<div class="btn-row"><span class="chip">{_esc(offer["faculty"])}</span>'
+                    f'<article class="prog-card faculty-accent" style="--faculty-color:{_esc(offer["color"])};'
+                    'border-top:4px solid var(--faculty-color);"><div class="prog-body">'
+                    f'<div class="btn-row"><span class="chip faculty-tint">{_esc(offer["faculty"])}</span>'
                     f'<span class="chip chip-muted">{_esc(offer["degree_label"])}</span></div>'
                     f'<h3 class="prog-name">{_esc(offer["name"])}</h3><p class="prog-desc">{_esc(offer["description"])}</p>'
                     f'<div class="btn-row">{_offer_variants(variants)}</div></div></article>'
@@ -494,7 +497,7 @@ class WebClientApp:
                 + f'<span class="chip">{_esc(p["faculty"])}</span> <span class="chip chip-muted">{_esc(p["program"])}</span>'
                 f'<h3 class="card-title" style="margin-top:8px;">{_esc(p["name"])}</h3>'
                 f'<p class="card-subtitle">{_esc(p["bio"])}</p>'
-                f'<div style="font-size:12px;color:#003571;">Tematy: {_esc(", ".join(p.get("themes") or []))}</div></div>'
+                f'<div style="font-size:12px;color:var(--pk-royal);">Tematy: {_esc(", ".join(p.get("themes") or []))}</div></div>'
                 for p in (people or [])
             )
             body = f'<h1>Poznaj wykładowców</h1><div class="grid-3">{cards}</div>'
@@ -606,8 +609,8 @@ class WebClientApp:
             ev_code, ev_data = self._api('GET', '/events/recent', token=token, params={'limit': '5'}, req_id=req_id)
             events_list = (ev_data or {}).get('events', []) if ev_code == 200 and isinstance(ev_data, dict) else []
             ev_html = ''.join(
-                f'<li style="padding:6px 0;border-bottom:1px solid #eef2f7;"><strong>{_esc(ev["event_type"])}</strong> '
-                f'<span style="color:#55667C;font-size:12px;">({_esc(ev["topic"])} · {_esc(ev.get("latency_ms", 0))} ms)</span></li>'
+                f'<li style="padding:6px 0;border-bottom:1px solid var(--pk-divider);"><strong>{_esc(ev["event_type"])}</strong> '
+                f'<span style="color:var(--pk-muted);font-size:12px;">({_esc(ev["topic"])} · {_esc(ev.get("latency_ms", 0))} ms)</span></li>'
                 for ev in events_list
             )
             clock_label = str(((ws or {}).get('campaign') or {}).get('now_label') or '')

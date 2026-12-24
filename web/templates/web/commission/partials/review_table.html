@@ -2,10 +2,16 @@
   {% csrf_token %}
   <input type="hidden" name="operation" value="verify">
   <div class="btn-row" style="justify-content:space-between; margin-bottom:10px;">
-    <span class="field-hint">Wyświetlono zgłoszeń: <strong>{{ apps|length }}</strong></span>
+    {% if page.paginator.count %}
+      <span class="field-hint">Zgłoszenia <strong>{{ page.start_index }}–{{ page.end_index }}</strong> z {{ page.paginator.count }}</span>
+    {% endif %}
     <div class="btn-row">
-      <button type="button" class="btn btn-secondary btn-sm" @click="selectPending()">Zaznacz oczekujące</button>
-      <button type="submit" class="btn btn-sm">Zatwierdź zaznaczone (podgląd)…</button>
+      <button type="button" class="btn btn-secondary btn-sm" @click="selectPending()">Zaznacz oczekujące na stronie</button>
+      <button type="submit" class="btn btn-sm">Podgląd zaznaczonych</button>
+      {% if show_all_pending %}
+        <button type="submit" name="selection" value="all-filtered" class="btn btn-secondary btn-sm"
+                formaction="/komisja/zbiorczo{% querystring page=None %}">Podgląd wszystkich oczekujących</button>
+      {% endif %}
     </div>
   </div>
 
@@ -38,7 +44,7 @@
               </div>
             </td>
             <td data-label="Status"><span class="chip chip-wrap chip-{{ a.tone }}">{{ a.status_label }}</span></td>
-            <td class="staff-row-actions"><a class="btn btn-secondary btn-xs" href="/komisja/weryfikacja/{{ a.id }}">Otwórz →</a></td>
+            <td class="staff-row-actions"><a class="btn btn-secondary btn-xs" href="/komisja/weryfikacja/{{ a.id }}{% if queue_query %}?queue={{ queue_query|urlencode:'' }}{% endif %}">Otwórz →</a></td>
           </tr>
         {% empty %}
           <tr><td colspan="5" style="color:var(--pk-muted);">Brak zgłoszeń pasujących do filtrów.</td></tr>
@@ -47,3 +53,16 @@
     </table>
   </div>
 </form>
+
+{% if page.has_other_pages %}
+  <nav class="btn-row" style="margin-top:12px;" aria-label="Strony kolejki weryfikacji"
+       hx-boost="true" hx-target="#review-table-container" hx-swap="innerHTML show:#review-table-container:top">
+    {% if page.has_previous %}
+      <a class="btn btn-secondary btn-sm" href="/komisja/weryfikacja{% querystring page=page.previous_page_number %}">← Poprzednia</a>
+    {% endif %}
+    <span class="field-hint" aria-current="page">Strona {{ page.number }} z {{ page.paginator.num_pages }}</span>
+    {% if page.has_next %}
+      <a class="btn btn-secondary btn-sm" href="/komisja/weryfikacja{% querystring page=page.next_page_number %}">Następna →</a>
+    {% endif %}
+  </nav>
+{% endif %}

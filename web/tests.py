@@ -70,6 +70,37 @@ class WebPortalTests(TestCase):
         resp = client.post('/logowanie', {'email': 'kandydat@demo.local', 'password': self.demo_pw})
         self.assertEqual(resp.status_code, 403)
 
+    def test_theme_follows_the_account_across_logins(self):
+        candidate, _ = self._web_login('kandydat@demo.local')
+        self.assertContains(candidate.get('/profil'), 'data-theme="light"')
+        response = candidate.post('/wyglad', {'theme': 'dark'}, HTTP_ACCEPT='application/json')
+        self.assertEqual(response.json(), {'theme': 'dark'})
+        self.assertEqual(candidate.post('/wyglad', {'theme': 'sepia'}, HTTP_ACCEPT='application/json').status_code, 400)
+        csrf_client = Client(enforce_csrf_checks=True)
+        csrf_client.cookies.update(candidate.cookies)
+        self.assertEqual(csrf_client.post('/wyglad', {'theme': 'light'}).status_code, 403)
+        self.assertEqual(candidate.get('/wyglad').status_code, 405)
+
+        candidate.post('/wyloguj')
+        candidate, _ = self._web_login('kandydat@demo.local')
+        commission, _ = self._web_login('komisja@demo.local')
+        self.assertContains(candidate.get('/profil'), 'data-theme="dark"')
+        self.assertContains(commission.get('/komisja/pulpit'), 'data-theme="light"')
+        self.assertContains(Client().get('/odkryj'), 'data-theme="light"')
+        response = candidate.post('/wyglad', {'theme': 'light', 'next': '/profil'})
+        self.assertRedirects(response, '/profil')
+        self.assertContains(candidate.get('/profil'), 'data-theme="light"')
+
+    def test_desktop_theme_is_exposed_at_next_sign_in(self):
+        admin = self._api_admin()
+        self.assertEqual(admin.get('/api/workspace').json()['user']['theme'], 'light')
+        response = admin.post('/api/action', {'action': 'set_theme', 'theme': 'dark'}, format='json')
+        self.assertEqual(response.json(), {'theme': 'dark'})
+        response = APIClient().post('/api/login', {
+            'email': 'admin@demo.local', 'password': self.demo_pw,
+        }, format='json')
+        self.assertEqual(response.json()['user']['theme'], 'dark')
+
     def test_support_is_private_and_replies_link_to_the_thread(self):
         cand, _ = self._web_login('kandydat@demo.local')
         other, _ = self._web_login('przyjety@demo.local')
@@ -447,6 +478,33 @@ class WebPortalTests(TestCase):
         })
         self.assertEqual(commit.status_code, 200)
         self.assertEqual(Application.objects.get(pk=submitted[0].id).status, 'verified')
+
+    def test_commission_queue_paginates_filtered_results_and_can_preview_all_pending(self):
+        commission, _ = self._web_login('komisja@demo.local')
+        query = '?q=%40demo.local&mode=S'
+        path = '/komisja/weryfikacja' + query
+        matching = Application.objects.filter(
+            offer__campaign=services.current_campaign(), offer__mode='S',
+            candidate__email__icontains='@demo.local',
+        ).exclude(status=Application.Status.DRAFT)
+        expected = list(matching.order_by('-created_at', '-id').values_list('id', flat=True)[50:100])
+        first = commission.get(path)
+        self.assertEqual(len(first.context['apps']), 50)
+        self.assertContains(first, 'Podgląd wszystkich oczekujących')
+        second = commission.get(path + '&page=2', HTTP_HX_REQUEST='true')
+        self.assertEqual([app['id'] for app in second.context['apps']], expected)
+        self.assertNotContains(second, '<!DOCTYPE html>')
+
+        pending = matching.filter(status=Application.Status.SUBMITTED).order_by('id')
+        payload = {'operation': 'verify', 'selection': 'all-filtered'}
+        preview = commission.post('/komisja/zbiorczo' + query, payload)
+        self.assertEqual(preview.context['ids'], list(pending.values_list('id', flat=True)))
+        self.assertGreater(preview.context['selected_count'], 1)
+        self.assertIsNone(preview.context['result'])
+        with patch.object(services, 'BATCH_OPERATION_LIMIT', 1):
+            rejected = commission.post('/komisja/zbiorczo' + query, payload)
+        self.assertRedirects(rejected, '/komisja/weryfikacja?q=%40demo.local&status=&mode=S',
+                             fetch_redirect_response=False)
 
     def test_admin_rescue_actions_revoke_web_sessions_and_audit(self):
         web_client, resp = self._web_login('kandydat@demo.local')

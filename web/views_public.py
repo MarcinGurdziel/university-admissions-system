@@ -9,8 +9,11 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.validators import validate_email
 from django.db import transaction
+from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.http import require_POST
+from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from admissions import accounts, api as api_views, editorial, profiles, services
 from admissions.academic_staff import catalog as lecturers_catalog
@@ -243,6 +246,22 @@ def logout_view(request):
     response = redirect('/logowanie')
     clear_session_cookie(response)
     return set_flash(response, 'Wylogowano z portalu.', 'info', request)
+
+
+@web_view(roles=('candidate', 'commission'))
+@require_POST
+def theme_view(request):
+    next_page = safe_redirect_target(request, request.POST.get('next'), '/bezpieczenstwo')
+    wants_json = request.headers.get('Accept') == 'application/json'
+    try:
+        theme = accounts.set_theme(request.web_user, request.POST.get('theme'))
+    except (ValidationError, PermissionDenied) as exc:
+        if wants_json:
+            return JsonResponse({'error': error_text(exc)}, status=exc.status_code)
+        return redirect_with_flash(next_page, error_text(exc), 'error', request)
+    if wants_json:
+        return JsonResponse({'theme': theme})
+    return redirect(next_page)
 
 
 @web_view(roles=('candidate', 'commission'))

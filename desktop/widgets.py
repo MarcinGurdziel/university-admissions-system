@@ -6,6 +6,8 @@ from PySide6.QtWidgets import (QApplication, QWidget, QFrame, QLabel, QVBoxLayou
     QScrollArea, QSizePolicy, QListView, QGraphicsOpacityEffect, QStyle, QStyledItemDelegate)
 from shiboken6 import isValid
 
+from .theme import dark_text, dark_tint, set_themed_style, theme_value
+
 NAVY = '#003571'
 MUTED = '#55667C'
 BORDER = '#D4DFEC'
@@ -86,9 +88,20 @@ STYLE = '''
 QWidget { font-family: "Segoe UI"; font-size: 13px; color: #1D2D46; }
 QMainWindow, QWidget#root { background: #F3F6FB; }
 QFrame#sidebar { background: #062B55; border: none; }
+QWidget#navigation-menu, QWidget#navigation-viewport, QScrollArea#navigation-scroll { background:#062B55; }
+QScrollArea#navigation-scroll QScrollBar:vertical { background:#062B55; width:5px; }
+QScrollArea#navigation-scroll QScrollBar::handle:vertical { background:#47698B; }
 QFrame#card { background: white; border: 1px solid #E1E7F0; border-radius: 14px; }
 QFrame#hero { background: #003571; border-radius: 18px; }
 QFrame#topbar { background: white; border-bottom: 1px solid #E4EAF2; }
+QFrame#cmsBar { background:#F6F9FD; border:1px solid #E1EAF4; border-radius:11px; }
+QFrame#cmsBar[editing="true"] { background:#EAF2FA; border-color:#C1D7EE; }
+QFrame#cmsShortcut, QFrame#dormRow, QFrame#tuitionPanel {
+    background:#F8FAFD; border:1px solid #E1EAF4; border-radius:10px;
+}
+QFrame#slideTile, QFrame#assetTile { background:white; border:1px solid #DCE6F2; border-radius:11px; }
+QFrame#assetTile[activeAsset="true"] { border:2px solid #003571; }
+QFrame#tagPill { background:#EAF2FA; border:1px solid #C6D8EC; border-radius:13px; }
 QLabel { background: transparent; border: none; }
 QLabel#muted { color: #55667C; }
 QPushButton { background: #003571; color: white; border: 1px solid #003571; border-radius: 8px; padding: 9px 16px; font-weight: 600; min-height: 20px; }
@@ -128,6 +141,8 @@ QComboBox::down-arrow { image: none; }
 QComboBox QAbstractItemView { background: white; color: #1D2D46; selection-background-color: #003571; selection-color: white; border: 1px solid #CBD7E8; outline: 0; padding: 4px; }
 QComboBox QAbstractItemView::item { min-height: 30px; padding: 4px 10px; }
 QComboBox QAbstractItemView::item:selected, QComboBox QAbstractItemView::item:hover { background: #003571; color: white; }
+QListWidget { background:white; border:1px solid #CCD7E5; border-radius:7px; }
+QListWidget::item { padding:5px; }
 QScrollArea { border: none; background: transparent; }
 QScrollBar:vertical { background: #F3F6FB; width: 9px; margin: 2px; }
 QScrollBar::handle:vertical { background: #C1CDDC; min-height: 30px; border-radius: 4px; }
@@ -150,7 +165,9 @@ def label(text, size=13, color=None, bold=False, wrap=False):
     font = QFont('Segoe UI', size)
     font.setWeight(QFont.Weight.DemiBold if bold else QFont.Weight.Normal)
     item.setFont(font)
-    item.setStyleSheet(f'font-size: {size}px; color: {color or "#1D2D46"}; font-weight: {600 if bold else 400};')
+    color = color or '#1D2D46'
+    font_style = f'font-size: {size}px; font-weight: {600 if bold else 400};'
+    set_themed_style(item, f'{font_style} color: {color};', f'{font_style} color: {dark_text(color)};')
     return item
 
 
@@ -211,9 +228,9 @@ class NavigationButton(QPushButton):
             text = str(self.unread)
             width = max(20, painter.fontMetrics().horizontalAdvance(text) + 10)
             badge = QRectF(self.width() - width - 8, (self.height() - 20) / 2, width, 20)
-            painter.setBrush(QColor('#FFE0E6'))
+            painter.setBrush(QColor(theme_value('#FFE0E6', '#68364C')))
             painter.drawRoundedRect(badge, 10, 10)
-            painter.setPen(QColor('#861633'))
+            painter.setPen(QColor(theme_value('#861633', '#FFCDD9')))
             painter.drawText(badge, Qt.AlignmentFlag.AlignCenter, text)
 
 
@@ -231,8 +248,11 @@ def card(margins=22):
 
 
 def chip(text, color='#003571', background='#EAF1FA'):
-    item = label(text, 11, color, True)
-    item.setStyleSheet(f'color: {color}; background: {background}; border-radius: 5px; padding: 5px 8px; font-size: 11px; font-weight: 600;')
+    item = QLabel(str(text))
+    item.setTextFormat(Qt.TextFormat.PlainText)
+    style = 'border-radius: 5px; padding: 5px 8px; font-size: 11px; font-weight: 600;'
+    set_themed_style(item, f'{style} color: {color}; background: {background};',
+                     f'{style} color: {dark_text(color)}; background: {dark_tint(color, .28)};')
     item.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
     return item
 
@@ -255,7 +275,7 @@ class SelectBox(QComboBox):
         super().paintEvent(event)
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(QPen(QColor(MUTED), 1.5))
+        p.setPen(QPen(QColor(theme_value(MUTED, '#AABDD3')), 1.5))
         x, y = self.width() - 15, self.height() / 2
         p.drawPolyline(QPolygonF([QPointF(x-4, y-2), QPointF(x, y+2), QPointF(x+4, y-2)]))
 
@@ -267,12 +287,6 @@ def combo(items, label_text=''):
     view.setUniformItemSizes(True)
     item.setView(view)
     item.setMaxVisibleItems(8)
-    palette = item.view().palette()
-    for group in [QPalette.ColorGroup.Active, QPalette.ColorGroup.Inactive]:
-        palette.setColor(group, QPalette.ColorRole.Highlight, QColor(NAVY))
-        palette.setColor(group, QPalette.ColorRole.HighlightedText, QColor('white'))
-        palette.setColor(group, QPalette.ColorRole.Text, QColor('#1D2D46'))
-    item.view().setPalette(palette)
     item.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
     item.setMinimumContentsLength(9)
     item.setMinimumWidth(100)

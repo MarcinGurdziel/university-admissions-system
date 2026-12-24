@@ -1,10 +1,10 @@
 {% extends "web/base.html" %}
-{% block title %}Ustawienia bezpieczeństwa{% endblock %}
+{% block title %}Ustawienia konta{% endblock %}
 {% block content %}
 <div class="page-header">
   <div>
-    <h1 class="page-title">Ustawienia bezpieczeństwa</h1>
-    <p class="page-desc">Hasło i weryfikacja dwuetapowa Twojego konta.</p>
+    <h1 class="page-title">Ustawienia konta</h1>
+    <p class="page-desc">Wygląd portalu, hasło i weryfikacja dwuetapowa.</p>
   </div>
 </div>
 
@@ -13,12 +13,18 @@
 {% endif %}
 
 {% if new_recovery %}
-  <div class="card" style="border-color:#9AD1BF; background:#EFFAF5;">
+  <div class="card" style="border-color:var(--pk-teal-border); background:var(--pk-teal-bg);">
     <h2 class="card-title" style="color:var(--pk-teal);">Weryfikacja dwuetapowa została włączona</h2>
     <p class="card-subtitle">Zapisz nowy jednorazowy kod odzyskiwania na wypadek utraty telefonu:</p>
     <code style="display:block; font-size:17px; font-weight:700; margin-bottom:10px;">{{ new_recovery }}</code>
   </div>
 {% endif %}
+
+<section class="card" id="wyglad">
+  <h2 class="card-title">Wygląd</h2>
+  <p class="card-subtitle">Wybrany motyw będzie używany po zalogowaniu na Twoje konto.</p>
+  {% include "web/partials/theme_picker.html" %}
+</section>
 
 <div class="grid-2">
 <section class="card">

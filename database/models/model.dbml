@@ -399,6 +399,7 @@ Table admissions_user {
   totp_pending "character varying(64)" [not null]
   totp_last_step "bigint" [not null]
   is_demo "boolean" [not null]
+  theme "character varying(5)" [not null]
   indexes {
     (email) [unique]
     (username) [unique]

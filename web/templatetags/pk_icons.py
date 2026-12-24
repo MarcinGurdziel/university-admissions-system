@@ -1,4 +1,6 @@
 """Wektorowe odpowiedniki SVG natywnych ikon Qt, wstęgi wydziałów, symboli kierunków oraz ilustracji."""
+import re
+
 from django import template
 from django.utils.safestring import mark_safe
 
@@ -17,26 +19,6 @@ PROGRAMME_MARKS = {
     'Architektura krajobrazu': 'leaf', 'Matematyka stosowana': 'geometry',
     'Fizyka techniczna': 'geometry', 'Informatyka stosowana': 'code',
 }
-
-
-def _hex_tint(color, amount=0.90):
-    raw = (color or '#003571').lstrip('#')
-    if len(raw) != 6:
-        return '#EAF1FA'
-    r, g, b = int(raw[0:2], 16), int(raw[2:4], 16), int(raw[4:6], 16)
-    return '#{:02x}{:02x}{:02x}'.format(
-        round(r + (255 - r) * amount),
-        round(g + (255 - g) * amount),
-        round(b + (255 - b) * amount),
-    )
-
-
-def _hex_darken(color, factor=0.80):
-    raw = (color or '#003571').lstrip('#')
-    if len(raw) != 6:
-        return '#002855'
-    r, g, b = int(raw[0:2], 16), int(raw[2:4], 16), int(raw[4:6], 16)
-    return '#{:02x}{:02x}{:02x}'.format(round(r * factor), round(g * factor), round(b * factor))
 
 
 _NAV_PATHS = {
@@ -58,6 +40,8 @@ _NAV_PATHS = {
     'refresh': '<path d="M20 11a8 8 0 1 1-2.3-5.6"/><polyline points="20,4 20,10 14,10"/>',
     'upload': '<path d="M12 16V4"/><polyline points="7,9 12,4 17,9"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
     'shield': '<path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6l7-3z"/>',
+    'sun': '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42m0-14.14-1.42 1.42m-11.3 11.3-1.42 1.42"/>',
+    'moon': '<path d="M20.9 13.35A9 9 0 1 1 10.65 3.1a7 7 0 0 0 10.25 10.25z"/>',
 }
 _NAV_ALIASES = {
     'commission_dashboard': 'dashboard',
@@ -159,13 +143,13 @@ def faculty_marks_svg_map():
 def programme_mark(name='', faculty='', color='#003571', compact=False):
     """Renderuje graficzny znak kierunku lub wydziału w kolorze wiodącym danego wydziału."""
     kind = PROGRAMME_MARKS.get(name, FACULTY_MARKS.get(faculty, 'geometry'))
-    bg = _hex_tint(color, 0.90)
-    stroke = _hex_darken(color, 0.82)
+    if not re.fullmatch(r'#[0-9a-fA-F]{6}', color or ''):
+        color = '#003571'
     w, h = (44, 34) if compact else (78, 58)
     inner = _mark_inner(kind)
     return mark_safe(
-        f'<span class="prog-mark" style="display:inline-flex; align-items:center; justify-content:center; '
-        f'width:{w}px; height:{h}px; border-radius:12px; background:{bg}; color:{stroke}; flex-shrink:0;" aria-hidden="true">'
+        f'<span class="prog-mark faculty-accent faculty-tint" '
+        f'style="width:{w}px; height:{h}px; --faculty-color:{color};" aria-hidden="true">'
         f'<svg width="{int(w * 0.56)}" height="{int(h * 0.68)}" viewBox="0 0 46 46" fill="none" stroke="currentColor" '
         f'stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">{inner}</svg></span>'
     )

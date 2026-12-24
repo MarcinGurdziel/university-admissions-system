@@ -63,7 +63,7 @@
       </div>
     </div>
 
-    <div class="field" style="margin-bottom:0; border-top:1px solid #EEF2F7; padding-top:12px;">
+    <div class="field" style="margin-bottom:0; border-top:1px solid var(--pk-divider); padding-top:12px;">
       <label for="id_notification_email">Powiadomienia e-mail (opcjonalnie)</label>
       <input id="id_notification_email" form="profile-main-form" name="notification_email" type="email"
              placeholder="opcjonalny adres do wiadomości z rekrutacji" value="{{ profile.notification_email }}"
@@ -108,7 +108,7 @@
       </div>
     {% endfor %}
 
-    <div class="field" style="margin-top:12px; margin-bottom:0; border-top:1px solid #EEF2F7; padding-top:12px;">
+    <div class="field" style="margin-top:12px; margin-bottom:0; border-top:1px solid var(--pk-divider); padding-top:12px;">
       <label for="id_portfolio_url">Link do portfolio (np. repozytorium GitHub)</label>
       <input id="id_portfolio_url" form="profile-main-form" name="portfolio_url" type="url"
              placeholder="https://github.com/..." value="{{ profile.portfolio_url }}"
@@ -242,7 +242,7 @@
   </div>
 </form>
 
-<div class="card card-tight" style="display:flex; justify-content:space-between; align-items:center; gap:14px; flex-wrap:wrap; background:#FAFBFD;">
+<div class="card card-tight" style="display:flex; justify-content:space-between; align-items:center; gap:14px; flex-wrap:wrap; background:var(--pk-soft);">
   <div style="display:flex; align-items:center; gap:12px;">
     {% nav_icon 'security' 20 %}
     <div>

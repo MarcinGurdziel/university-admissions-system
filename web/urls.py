@@ -11,6 +11,7 @@ urlpatterns = [
     path('odzyskiwanie', views_public.recover_view, name='web-recover'),
     path('wyloguj', views_public.logout_view, name='web-logout'),
     path('bezpieczenstwo', views_public.security_view, name='web-security'),
+    path('wyglad', views_public.theme_view, name='web-theme'),
     path('odkryj', views_public.discover_view, name='web-discover'),
     path('kierunki', views_public.catalog_view, name='web-catalog'),
     path('kierunki/<int:offer_id>', views_public.offer_detail_view, name='web-offer-detail'),

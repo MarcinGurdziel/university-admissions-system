@@ -67,20 +67,20 @@
   <div class="card">
     <h2 class="card-title">Parametry i harmonogram oferty</h2>
     <div class="offer-metrics">
-      <div class="card card-tight" style="margin:0; background:#F8FAFD;">
+      <div class="card card-tight" style="margin:0; background:var(--pk-soft);">
         <div class="field-hint">Planowany limit miejsc</div>
         <div style="font-size:20px; font-weight:800; color:var(--pk-navy);">{{ offer.capacity }}</div>
       </div>
-      <div class="card card-tight" style="margin:0; background:#F8FAFD;">
+      <div class="card card-tight" style="margin:0; background:var(--pk-soft);">
         <div class="field-hint">Minimum uruchomienia</div>
         <div style="font-size:20px; font-weight:800; color:var(--pk-navy);">{{ offer.minimum }}</div>
         <div class="field-hint">Potwierdzono {{ offer.confirmed }}</div>
       </div>
-      <div class="card card-tight" style="margin:0; background:#F8FAFD;">
+      <div class="card card-tight" style="margin:0; background:var(--pk-soft);">
         <div class="field-hint">Opłata rekrutacyjna</div>
         <div style="font-size:20px; font-weight:800; color:var(--pk-navy);">{{ offer.fee }} zł</div>
       </div>
-      <div class="card card-tight" style="margin:0; background:#F8FAFD;">
+      <div class="card card-tight" style="margin:0; background:var(--pk-soft);">
         <div class="field-hint">Czesne za semestr</div>
         <div style="font-size:20px; font-weight:800; color:var(--pk-navy);">{% if offer.tuition_per_semester %}{{ offer.tuition_per_semester }} zł{% else %}Bezpłatne{% endif %}</div>
       </div>

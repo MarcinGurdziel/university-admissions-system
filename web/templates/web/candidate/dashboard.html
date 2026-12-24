@@ -34,7 +34,7 @@
 
   <div class="card" style="display:flex; flex-direction:column;">
     <h2 class="card-title">Terminy i sprawy studenckie</h2>
-    {% if housing.published %}
+    {% if housing_published %}
       <p class="card-subtitle" style="flex:1;">Wyniki naboru i przydziału akademików są już dostępne.</p>
     {% else %}
       <p class="card-subtitle" style="flex:1;">Sprawdź daty tur, publikacji i potwierdzania miejsc.</p>
@@ -42,7 +42,7 @@
     <div class="dashboard-shortcuts">
       <a class="btn btn-secondary btn-sm" href="/harmonogram">Harmonogram</a>
       <a class="btn btn-secondary btn-sm" href="/akademiki">
-        Akademiki{% if housing.request %} · {{ housing.request.label }}{% endif %}
+        Akademiki{% if housing_request %} · {{ housing_request.get_status_display }}{% endif %}
       </a>
       <a class="btn btn-secondary btn-sm" href="/zgloszenia">Zgłoszenia ({{ apps_count }})</a>
       <a class="btn btn-secondary btn-sm" href="/faq">FAQ i kontakt</a>
@@ -70,34 +70,33 @@
 
 {{ slides|json_script:"dashboard-slides-json" }}
 
-<div class="grid-2">
-  <div class="card" x-data="dashboardCarousel()" x-init="start()">
+<div class="grid-2 dashboard-bottom">
+  <div class="card" x-data="dashboardCarousel()">
     <div class="card-head-row">
       <h2 class="card-title">Studiuj na Polibudzie</h2>
       <a class="btn btn-secondary btn-sm" href="/krakow">Poznaj Kraków →</a>
     </div>
-    <div class="carousel-stage">
-      <template x-for="(slide, i) in slides" :key="(slide.image || slide.path) + '-' + i">
-        <div class="carousel-slide" :style="i === idx ? 'opacity:1; z-index:2;' : 'opacity:0; z-index:1; pointer-events:none;'">
-          <img :src="slide.url || ('/assets/' + slide.path)" :alt="slide.title">
-        </div>
-      </template>
+    {% with first_slide=slides.0 %}
+    <div class="carousel-stage" x-ref="stage">
+      <img src="{{ first_slide.url }}" alt="{{ first_slide.title }}" :src="current.url" :alt="current.title"
+           loading="lazy" decoding="async">
     </div>
-    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+    <div class="carousel-footer">
       <div style="min-width:0; flex:1;">
-        <div style="font-weight:700; font-size:13.5px; color:var(--pk-navy);" x-text="current.title"></div>
-        <div class="field-hint" x-text="current.credit"></div>
+        <div style="font-weight:700; font-size:13.5px; color:var(--pk-navy);" x-text="current.title">{{ first_slide.title }}</div>
+        <div class="field-hint" x-text="current.credit">{{ first_slide.credit }}</div>
       </div>
-      <div class="btn-row">
+      <div class="btn-row" x-show="slides.length > 1" x-cloak>
         <button type="button" class="btn btn-secondary btn-sm" @click="step(-1)" aria-label="Poprzednie zdjęcie">‹</button>
         <button type="button" class="btn btn-secondary btn-sm" @click="step(1)" aria-label="Następne zdjęcie">›</button>
         <button type="button" class="btn btn-secondary btn-sm" @click="toggle()" x-text="paused ? 'Wznów' : 'Wstrzymaj'"></button>
       </div>
     </div>
+    {% endwith %}
   </div>
 
-  <div style="display:flex; flex-direction:column; gap:16px;">
-    <div class="card" style="margin-bottom:0;">
+  <div class="dashboard-bottom-aside">
+    <div class="card">
       <h2 class="card-title">Życie na Polibudzie</h2>
       <p class="card-subtitle">Podcast PK o studiach, ludziach i projektach.</p>
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px;">
@@ -120,7 +119,7 @@
       </div>
     </div>
 
-    <div class="card" style="margin-bottom:0;">
+    <div class="card dashboard-campus">
       <h2 class="card-title">Przydatne na kampusie</h2>
       <div class="btn-row">
         <a class="btn btn-secondary btn-sm" href="{{ links.campus_map }}" target="_blank" rel="noopener noreferrer">{% nav_icon 'external' 14 %} Mapa kampusów</a>
@@ -137,19 +136,33 @@ function dashboardCarousel() {
   return {
     slides: [],
     idx: 0,
-    paused: false,
+    paused: matchMedia('(prefers-reduced-motion: reduce)').matches,
+    visible: false,
     timer: null,
+    observer: null,
     get current() {
-      return this.slides[this.idx] || { path: 'kampus-pk.jpg', title: '', credit: '' };
+      return this.slides[this.idx];
     },
-    start() {
+    init() {
       this.slides = JSON.parse(document.getElementById('dashboard-slides-json').textContent);
-      this.resetTimer();
+      this.$nextTick(() => {
+        this.observer = new IntersectionObserver(([entry]) => {
+          this.visible = entry.isIntersecting;
+          this.resetTimer();
+        });
+        this.observer.observe(this.$refs.stage);
+      });
+    },
+    destroy() {
+      clearInterval(this.timer);
+      this.observer?.disconnect();
     },
     resetTimer() {
-      if (this.timer) clearInterval(this.timer);
-      if (!this.paused && this.slides.length > 1) {
-        this.timer = setInterval(() => { this.idx = (this.idx + 1) % this.slides.length; }, 7500);
+      clearInterval(this.timer);
+      if (this.visible && !this.paused && this.slides.length > 1) {
+        this.timer = setInterval(() => {
+          if (!document.hidden) this.idx = (this.idx + 1) % this.slides.length;
+        }, 7500);
       }
     },
     step(d) {

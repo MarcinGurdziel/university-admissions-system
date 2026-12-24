@@ -397,6 +397,10 @@ def workspace(request):
     """Zwraca kompletny stan roboczy dla zalogowanego użytkownika zgodnie z jego rolą i wybraną edycją."""
     revision = workspace_revision()
     user = request.user
+    unread_count = user.notifications.filter(read=False).count()
+    session = {'revision': revision, 'user': user_data(user), 'unread_notifications': unread_count}
+    if request.query_params.get('view') == 'session':
+        return Response(session)
     campaign = requested_campaign(request)
     now = campaign.now()
     rounds = list(campaign.rounds.values('id', 'degree', 'number', 'start', 'application_end', 'end'))
@@ -436,7 +440,7 @@ def workspace(request):
         'diploma': diploma.title if diploma else '',
         'exams': list(user.exam_results.values('subject', 'level', 'value')) if is_candidate else [],
     }
-    data = {'revision': revision, 'user': user_data(user), 'campaign': {
+    data = {**session, 'campaign': {
         'id': campaign.id, 'name': campaign.name, 'now': now, 'start': campaign.start,
         'end': campaign.end, 'demo': campaign.demo_clock is not None, 'closed': campaign.closed, 'scenario': campaign.demo_scenario,
         'rounds': rounds, 'phases': campaign_phases(rounds, now)},
@@ -444,7 +448,6 @@ def workspace(request):
         'profile': profile_payload,
         'housing': housing.housing_workspace(user, campaign, residence),
         'notifications': list(user.notifications.order_by('-created_at').values()[:100]),
-        'unread_notifications': user.notifications.filter(read=False).count(),
         'professions': sorted(set(AllowedProfession.objects.values_list('name', flat=True))),
         'subjects': sorted(set(AllowedSubject.objects.values_list('subject', flat=True))),
         'bonus_catalog': BONUS_CATALOG, 'oath_text': OATH_TEXT,

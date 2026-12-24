@@ -17,13 +17,15 @@ class QrWidget(QWidget):
     def set_text(self, text):
         self._text = (text or '').strip()
         self._matrix = []
+        self._empty_message = 'Kod QR pojawi się po ustawieniu adresu.'
         if self._text:
             try:
                 import segno
-                qr = segno.make(self._text, error='m')
-                self._matrix = [list(row) for row in qr.matrix]
-            except Exception:
-                self._matrix = []
+                self._matrix = segno.make_qr(self._text, error='m').matrix
+            except ImportError:
+                self._empty_message = 'Kod QR wymaga aktualnego pakietu aplikacji.'
+            except ValueError:
+                self._empty_message = 'Adresu nie udało się zakodować. Użyj przycisku kopiowania linku.'
         self.setAccessibleName(f'Kod QR: {self._text}' if self._text else 'Kod QR')
         self.setToolTip(self._text)
         self.update()
@@ -38,10 +40,10 @@ class QrWidget(QWidget):
             painter.setPen(QColor('#64758B'))
             painter.drawText(area.adjusted(10, 10, -10, -10),
                              Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
-                             'Kod QR dostępny po uruchomieniu adresu' if not self._text else 'Zainstaluj pakiet segno, aby wyświetlić QR')
+                             self._empty_message)
             return
         size = len(self._matrix)
-        border = 2
+        border = 4
         total = size + border * 2
         cell = min(area.width(), area.height()) / total
         ox = (area.width() - total * cell) / 2

@@ -93,6 +93,8 @@ python -m venv .venv
 
 Folder `vendor/pgsql` musi zawierać katalogi `bin`, `lib`, `share` z [pakietu binarnego PostgreSQL 17.12 dla Windows x64](https://www.enterprisedb.com/download-postgresql-binaries). Gotowy pakiet Windows zawiera te katalogi. Przy pracy ze źródłami pobierz PostgreSQL od dystrybutora.
 
+W kopii źródeł `Uruchom.bat` w pierwszej kolejności korzysta z jej lokalnego `.venv`. Opcjonalny tunel HTTPS Cloudflare wymaga pliku `vendor/cloudflared/cloudflared.exe` lub polecenia `cloudflared` dostępnego w `PATH`. Skrypt budowania dołącza plik `cloudflared.exe` znaleziony w katalogu `vendor/cloudflared`.
+
 W PyCharm wybierz **File → Open** i wskaż cały folder projektu zawierający `start.py`, `desktop` i `admissions`. Ustaw interpreter Python 3.13 z tego projektu, a potem uruchom `start.py` poleceniem **Run**. Interfejs jest w `desktop/`, reguły i API w `admissions/`, a schemat PostgreSQL w `database/`.
 
 ```powershell
@@ -101,8 +103,8 @@ python start.py --test
 python start.py --benchmark
 python start.py --benchmark-query
 python tools/e2e_smoke.py
-python -m pip install pyinstaller==6.22.3
-python build_portable.py
+.\.venv\Scripts\python.exe -m pip install -r requirements-lock.txt
+.\.venv\Scripts\python.exe build_portable.py
 ```
 
 Pakiet przenośny powstaje w `dist/v1.0/RekrutacjaPK`. Polecenie `python tools/package_source.py` tworzy oddzielny ZIP do GitHuba z kodem, migracjami, dokumentacją i grafikami. Katalog zawierający `runtime` jest kopią z danymi użytkownika. Do GitHuba trafiają źródła, a paczkę Windows można przypiąć osobno do wydania.

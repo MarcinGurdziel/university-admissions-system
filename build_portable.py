@@ -1,4 +1,5 @@
 """Buduje przenośny pakiet Windows x64 zawierający Pythona, Qt (PySide6) oraz bazę PostgreSQL."""
+from importlib.util import find_spec
 from pathlib import Path
 import os
 import shutil
@@ -21,6 +22,13 @@ if not package_only and (dest / 'runtime').exists():
     raise SystemExit(f'Katalog {dest} zawiera dane użytkownika. Zachowaj jego runtime poza katalogiem budowania przed przebudową.')
 if not (ROOT / 'vendor/pgsql/bin/postgres.exe').exists():
     raise SystemExit('Najpierw przygotuj vendor/pgsql zgodnie z README.')
+if not package_only:
+    missing = [module for module in ('PyInstaller', 'segno', 'whitenoise') if find_spec(module) is None]
+    if missing:
+        raise SystemExit(
+            f'Brak wymaganych modułów do zbudowania pakietu ({", ".join(missing)}). '
+            'Zainstaluj requirements-lock.txt w interpreterze używanym do budowania.'
+        )
 env = dict(os.environ, DJANGO_SETTINGS_MODULE='server.settings')
 # Narzędzia budowania mogą wstrzykiwać do PATH obce biblioteki natywne (np. Poppler).
 # Zależność ICU dla Qt musi wskazywać systemowe DLL Windows, a nie niekompatybilną wersję z innej aplikacji.
@@ -45,10 +53,13 @@ if not package_only:
     subprocess.run(command, check=True, env=env)
 if not package_only:
     shutil.copytree(ROOT / 'vendor/pgsql', dest / 'vendor/pgsql', dirs_exist_ok=True)
-    if (ROOT / 'vendor/cloudflared').is_dir():
-        shutil.copytree(ROOT / 'vendor/cloudflared', dest / 'vendor/cloudflared', dirs_exist_ok=True)
 elif not (dest / 'vendor/pgsql/bin/postgres.exe').exists():
     raise SystemExit('Niekompletny pakiet: brak PostgreSQL. Uruchom pełne budowanie.')
+cloudflared = ROOT / 'vendor/cloudflared/cloudflared.exe'
+if cloudflared.is_file():
+    tunnel_dir = dest / 'vendor/cloudflared'
+    tunnel_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(cloudflared, tunnel_dir / cloudflared.name)
 for filename in ['README.md', 'WYMAGANIA.md', 'THIRD-PARTY.md', 'Uruchom.bat']:
     shutil.copy2(ROOT / filename, dest / filename)
 for source in public_files():

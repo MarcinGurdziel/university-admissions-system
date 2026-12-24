@@ -1,5 +1,6 @@
 """Kompleksowe testy integracyjne i E2E portalu webowego (Gość, Kandydat, Komisja) oraz administracyjnego API ratunkowego."""
 from decimal import Decimal
+import gzip
 from io import BytesIO
 from unittest.mock import patch
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -100,6 +101,26 @@ class WebPortalTests(TestCase):
             'email': 'admin@demo.local', 'password': self.demo_pw,
         }, format='json')
         self.assertEqual(response.json()['user']['theme'], 'dark')
+
+    def test_workspace_session_view_returns_account_and_sync_state(self):
+        admin = self._api_admin()
+        response = admin.get('/api/workspace?view=session')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(set(response.json()), {'user', 'revision', 'unread_notifications'})
+        self.assertEqual(response.json()['user']['email'], 'admin@demo.local')
+
+    def test_public_stylesheet_can_be_compressed_and_revalidated(self):
+        path = '/static/web/css/app.css'
+        plain = self.client.get(path, HTTP_ACCEPT_ENCODING='gzip;q=0')
+        compressed = self.client.get(path, HTTP_ACCEPT_ENCODING='gzip')
+        self.assertEqual(compressed.status_code, 200)
+        self.assertEqual(compressed['Content-Encoding'], 'gzip')
+        self.assertIn('Accept-Encoding', compressed['Vary'])
+        self.assertEqual(gzip.decompress(b''.join(compressed.streaming_content)), b''.join(plain.streaming_content))
+        revalidated = self.client.get(path, HTTP_ACCEPT_ENCODING='gzip', HTTP_IF_NONE_MATCH=compressed['ETag'])
+        self.assertEqual(revalidated.status_code, 304)
+        self.assertEqual(revalidated['ETag'], compressed['ETag'])
+        self.assertIn('public', revalidated['Cache-Control'])
 
     def test_support_is_private_and_replies_link_to_the_thread(self):
         cand, _ = self._web_login('kandydat@demo.local')

@@ -1,34 +1,86 @@
 """Główny routing URL serwera: punkty końcowe REST API, pliki statyczne oraz portal webowy."""
+from functools import lru_cache
+import gzip
+from io import BytesIO
 from pathlib import Path
+from stat import S_ISREG
+
 from django.http import FileResponse, Http404
 from django.urls import include, path
+from django.utils.cache import get_conditional_response
+from django.utils.http import parse_header_parameters
+
 from admissions import api
 from portable import ROOT
 
 
 _ALLOWED_ASSET_EXTS = {'.jpg', '.jpeg', '.png', '.webp', '.ico', '.json', '.svg', '.css', '.js'}
+_COMPRESSIBLE_ASSET_EXTS = {'.json', '.svg', '.css', '.js'}
 
 
-def _serve_from(root, relpath):
+@lru_cache(maxsize=24)
+def _compressed_asset(path, _etag):
+    """Przechowuje gotową warstwę gzip dla bieżącej wersji publicznego pliku."""
+    return gzip.compress(path.read_bytes(), compresslevel=5, mtime=0)
+
+
+def _accepts_gzip(request):
+    for entry in request.headers.get('Accept-Encoding', '').split(','):
+        coding, params = parse_header_parameters(entry)
+        if coding.strip().lower() == 'gzip':
+            try:
+                return 0 < float(params.get('q', '1')) <= 1
+            except ValueError:
+                return False
+    return False
+
+
+def _serve_from(request, root, relpath):
     """Bezpiecznie serwuje plik statyczny z katalogu bazowego (ochrona przed path traversal i piaskownica CSP dla SVG)."""
     base = Path(root).resolve()
     target = (base / relpath).resolve()
-    if not target.is_relative_to(base) or not target.is_file() or target.suffix.lower() not in _ALLOWED_ASSET_EXTS:
+    suffix = target.suffix.lower()
+    if not target.is_relative_to(base) or suffix not in _ALLOWED_ASSET_EXTS:
         raise Http404
-    response = FileResponse(target.open('rb'))
-    response['X-Content-Type-Options'] = 'nosniff'
-    response['Cache-Control'] = 'public, max-age=3600'
-    if target.suffix.lower() == '.svg':
-        response['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+    try:
+        stat = target.stat()
+    except OSError as error:
+        raise Http404 from error
+    if not S_ISREG(stat.st_mode):
+        raise Http404
+
+    etag = f'W/"{stat.st_mtime_ns:x}-{stat.st_size:x}"'
+    compressible = suffix in _COMPRESSIBLE_ASSET_EXTS and stat.st_size >= 200
+    headers = {'ETag': etag, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'public, max-age=3600'}
+    if compressible:
+        headers['Vary'] = 'Accept-Encoding'
+    if suffix == '.svg':
+        headers['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+    response = get_conditional_response(request, etag=etag)
+    if response is not None:
+        if response.status_code == 304:
+            for name, value in headers.items():
+                response[name] = value
+        return response
+
+    try:
+        if compressible and _accepts_gzip(request):
+            payload = _compressed_asset(target, etag)
+            if len(payload) < stat.st_size:
+                headers['Content-Encoding'] = 'gzip'
+                return FileResponse(BytesIO(payload), filename=target.name, headers=headers)
+        response = FileResponse(target.open('rb'), headers=headers)
+    except OSError as error:
+        raise Http404 from error
     return response
 
 
 def serve_asset(request, relpath):
-    return _serve_from(ROOT / 'assets', relpath)
+    return _serve_from(request, ROOT / 'assets', relpath)
 
 
 def serve_web_static(request, relpath):
-    return _serve_from(ROOT / 'web' / 'static', relpath)
+    return _serve_from(request, ROOT / 'web' / 'static', relpath)
 
 
 urlpatterns = [

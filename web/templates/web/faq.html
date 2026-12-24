@@ -1,4 +1,5 @@
 {% extends "web/base.html" %}
+{% load pk_icons %}
 {% block title %}FAQ i kontakt{% endblock %}
 {% block content %}
 <header class="support-hero">
@@ -9,34 +10,52 @@
   {% if web_user.role == 'candidate' %}<a class="btn btn-white" href="#rozmowa">Przejdź do rozmowy ↓</a>{% endif %}
 </header>
 
-<div class="support-layout">
+<div class="support-layout faq-layout">
   <section class="card faq-panel" aria-labelledby="faq-heading">
     <h2 class="card-title" id="faq-heading">Najczęstsze pytania</h2>
-    {% for question, answer, label, href in faq %}
-      <details>
-        <summary>{{ question }}</summary>
-        <p>{{ answer }}{% if href %} <a href="{{ href }}">{{ label }} →</a>{% endif %}</p>
-      </details>
+    {% for topic, questions in faq %}
+      <section class="faq-topic" aria-labelledby="faq-topic-{{ forloop.counter }}">
+        <h3 id="faq-topic-{{ forloop.counter }}">{{ topic }}</h3>
+        {% for question, answer, label, href in questions %}
+          <details name="recruitment-faq">
+            <summary>{{ question }}</summary>
+            <p>{{ answer }}</p>
+            {% if href %}<a class="faq-answer-link" href="{{ href }}">{{ label }} →</a>{% endif %}
+          </details>
+        {% endfor %}
+      </section>
     {% endfor %}
   </section>
-  {% if web_user.role == 'candidate' %}
-    <section class="card support-conversation" id="rozmowa" aria-labelledby="chat-heading">
-      <h2 class="card-title" id="chat-heading">Rozmowa z komisją</h2>
-      <p class="card-subtitle">Wiadomości widzisz Ty i komisja. Pomiń numery PESEL i dane do logowania.</p>
-      {% include "web/partials/support_messages.html" %}
-      {% include "web/partials/support_form.html" %}
-    </section>
-  {% elif web_user.role == 'commission' %}
-    <section class="card">
-      <h2 class="card-title">Rozmowy z kandydatami</h2>
-      <a class="btn" href="{% url 'web-commission-support' %}">Otwórz skrzynkę komisji →</a>
-    </section>
-  {% else %}
-    <section class="card">
-      <h2 class="card-title">Masz pytanie do komisji?</h2>
-      <p>Zaloguj się na konto kandydata, aby rozpocząć prywatną rozmowę.</p>
-      <a class="btn" href="/logowanie?next=/faq">Zaloguj się →</a>
-    </section>
-  {% endif %}
+  <div class="faq-aside">
+    {% if web_user.role == 'candidate' %}
+      <section class="card support-conversation" id="rozmowa" aria-labelledby="chat-heading">
+        <h2 class="card-title" id="chat-heading">Rozmowa z komisją</h2>
+        <p class="card-subtitle">Wiadomości widzisz Ty i komisja. Pomiń numery PESEL i dane do logowania.</p>
+        {% include "web/partials/support_messages.html" %}
+        {% include "web/partials/support_form.html" %}
+      </section>
+    {% elif web_user.role == 'commission' %}
+      <section class="card">
+        <h2 class="card-title">Rozmowy z kandydatami</h2>
+        <a class="btn" href="{% url 'web-commission-support' %}">Otwórz skrzynkę komisji →</a>
+      </section>
+    {% else %}
+      <section class="card">
+        <h2 class="card-title">Masz pytanie do komisji?</h2>
+        <p class="card-subtitle">Zaloguj się na konto kandydata, aby rozpocząć prywatną rozmowę.</p>
+        <a class="btn" href="/logowanie?next=/faq">Zaloguj się →</a>
+      </section>
+    {% endif %}
+    <nav class="card faq-shortcuts" aria-labelledby="faq-links-heading">
+      <h2 class="card-title" id="faq-links-heading">Sprawdź w portalu</h2>
+      <a href="{% url 'web-timeline' %}">{% nav_icon 'timeline' 17 %}<span>Harmonogram rekrutacji</span><span aria-hidden="true">→</span></a>
+      <a href="{% url 'web-thresholds' %}">{% nav_icon 'thresholds' 17 %}<span>Progi rekrutacyjne</span><span aria-hidden="true">→</span></a>
+      {% if web_user.role == 'candidate' %}
+        <a href="{% url 'web-candidate-apps' %}">{% nav_icon 'applications' 17 %}<span>Moje zgłoszenia</span><span aria-hidden="true">→</span></a>
+      {% else %}
+        <a href="{% url 'web-catalog' %}">{% nav_icon 'catalog' 17 %}<span>Kierunki studiów</span><span aria-hidden="true">→</span></a>
+      {% endif %}
+    </nav>
+  </div>
 </div>
 {% endblock %}

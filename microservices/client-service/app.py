@@ -283,10 +283,11 @@ class WebClientApp:
         raw = environ['wsgi.input'].read(min(max(length, 0), 256 * 1024)).decode('utf-8', errors='replace')
         return {k: v[0] for k, v in parse_qs(raw, keep_blank_values=True).items()}
 
-    def _current_user(self, token, req_id=''):
+    def _current_user(self, token, req_id='', *, include_workspace=False):
         if not token:
             return None, None
-        code, ws = self._api('GET', '/api/workspace', token=token, req_id=req_id)
+        params = None if include_workspace else {'view': 'session'}
+        code, ws = self._api('GET', '/api/workspace', token=token, params=params, req_id=req_id)
         if code == 200 and isinstance(ws, dict) and ws.get('user'):
             return dict(ws['user'], unread_notifications=ws.get('unread_notifications', 0),
                         workspace_revision=ws.get('revision', 0)), ws
@@ -413,7 +414,7 @@ class WebClientApp:
 
         if path.startswith('/kierunki/') and path.split('/')[-1].isdigit():
             offer_id = int(path.split('/')[-1])
-            user, workspace = self._current_user(token, req_id)
+            user, workspace = self._current_user(token, req_id, include_workspace=True)
             code, offers = self._api('GET', '/api/catalog', req_id=req_id)
             offer = next((o for o in (offers if isinstance(offers, list) else []) if o['id'] == offer_id), None)
             if code != 200 or not offer:
@@ -475,10 +476,16 @@ class WebClientApp:
         if path == '/progi':
             user, _ = self._current_user(token, req_id)
             code, rows = self._api('GET', '/api/thresholds', req_id=req_id)
+            if code != 200 or not isinstance(rows, list):
+                return self._html(start_response, 'Progi rekrutacyjne',
+                                  '<div class="card"><p>Progi są chwilowo niedostępne.</p></div>',
+                                  active='thresholds', user=user, csrf=csrf, status_code=503, extra_headers=extra_hdrs)
             table_rows = ''.join(
-                f'<tr><td>{_esc(r["name"])}</td><td>{_esc(r["faculty"])}</td><td>{_esc(r["degree_label"])}</td>'
-                f'<td>{_esc(r["mode_label"])}</td><td>{_esc(", ".join(str(x) for x in (r.get("rounds") or ["-"])))}</td></tr>'
-                for r in (rows if isinstance(rows, list) else [])
+                f'<tr><td>{_esc(r["name"])}</td><td>{_esc(r["faculty"])}</td>'
+                f'<td>{_esc(DEGREE_LABELS.get(r["degree"], r["degree"]))}</td>'
+                f'<td>{_esc(r["mode_label"])}</td>'
+                f'<td>{_esc(", ".join(value["label"] for value in r["values"]) or "—")}</td></tr>'
+                for r in rows
             )
             body = (
                 '<h1>Progi rekrutacyjne</h1><div class="table-wrap"><table class="data-table"><thead>'
@@ -592,7 +599,7 @@ class WebClientApp:
             return self._redirect(start_response, '/logowanie', hdrs)
 
         if path == '/pulpit':
-            user, ws = self._current_user(token, req_id)
+            user, ws = self._current_user(token, req_id, include_workspace=True)
             if not user:
                 return self._redirect(start_response, '/logowanie', extra_hdrs)
             if user.get('role') == 'commission':

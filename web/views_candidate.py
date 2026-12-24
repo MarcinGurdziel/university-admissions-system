@@ -58,22 +58,22 @@ def dashboard_view(request):
     """Pulpit kandydata z priorytetowymi zadaniami, terminami tur, stanem akademika i linkami startowymi."""
     user = request.web_user
     campaign = selected_campaign(request)
-    apps = user_applications(user, campaign)
-    offers = catalog_offers(campaign, offer_ids={a['offer_id'] for a in apps}) if apps else []
-    offers_by_id = {o['id']: o for o in offers}
-    profile = candidate_profile_context(user)
-    housing_data = housing.housing_workspace(user, campaign, profile['residence'])
+    apps = user_applications(user, campaign, include_preview=False)
+    housing_request = campaign.housing_requests.filter(candidate=user).only('status').first() if campaign else None
 
     pending = next((a for a in apps if a.get('can_oath')), None)
     pending = pending or next((a for a in apps if a['status'] in ('qualified', 'correction', 'draft')), None)
     pending = pending or next((a for a in apps if a['status'] in ('confirmed', 'submitted', 'verified')), None)
 
-    need_profile = not (profile['complete'] and profile['photo']) and not (pending and pending['status'] == 'confirmed')
+    need_profile = not (pending and pending['status'] == 'confirmed') and (
+        not profiles.profile_complete(user) or not ProfilePhoto.objects.filter(user=user).exists()
+    )
     confirmed_ids = {a['offer_id'] for a in apps if a['degree'] in ('I', 'II') and a['status'] == 'confirmed'}
-    starting = next((o for o in offers if o['id'] in confirmed_ids and o.get('launch_ready')), None)
+    confirmed_offers = catalog_offers(campaign, offer_ids=confirmed_ids) if confirmed_ids else []
+    starting = next((o for o in confirmed_offers if o.get('launch_ready')), None)
 
     next_deadline = None
-    if campaign and not housing_data['published']:
+    if campaign and not campaign.closed:
         now = campaign.now()
         ends = sorted(r.application_end for r in campaign.rounds.all() if r.application_end > now)
         if ends:
@@ -89,7 +89,8 @@ def dashboard_view(request):
         'starting': starting,
         'starting_plan_url': dept_plans.get(starting['faculty']) if starting else None,
         'next_deadline': next_deadline,
-        'housing': housing_data,
+        'housing_published': bool(campaign and campaign.closed),
+        'housing_request': housing_request,
         'slides': editorial.get_slides(),
         'brand_colors': BRAND_COLORS,
         'links': {
@@ -101,7 +102,6 @@ def dashboard_view(request):
             'campus_map': camp_links['campus_map'], 'library': ed_links['library_url'],
         },
         'apps_count': len(apps),
-        'offers_by_id': offers_by_id,
     })
 
 
@@ -350,9 +350,10 @@ def application_detail_view(request, app_id):
 
     app_data = single_application(user, app_id)
     offer = catalog_offers(app_obj.offer.campaign, offer_ids=[app_obj.offer_id])[0]
-    prof = candidate_profile_context(user)
+    profile_docs = {doc.kind: doc for doc in profiles.latest_documents(user)}
 
     editable = app_data['status'] in ('draft', 'correction') and offer['open']
+    has_portfolio_field = offer['portfolio_required'] or offer['portfolio_bonus']
     latest = {}
     for d in app_data['documents']:
         if d['kind'] not in latest:
@@ -365,21 +366,21 @@ def application_detail_view(request, app_id):
         ('education', 'Świadectwo maturalne' if app_data['degree'] == 'I' else 'Dyplom studiów', True),
         ('fee', f"Potwierdzenie przelewu ({app_data['fee']} zł)", True),
     ]
-    if offer['portfolio_required'] or offer['portfolio_bonus']:
+    if has_portfolio_field:
         required_rows.append(('portfolio', 'Portfolio' if offer['portfolio_required'] else 'Portfolio (opcjonalne)', offer['portfolio_required']))
-    if app_data['bonus_claimed'] or 'bonus' in latest or 'bonus' in prof['docs_by_kind']:
+    if app_data['bonus_claimed'] or 'bonus' in latest or 'bonus' in profile_docs:
         required_rows.append(('bonus', 'Olimpiada lub inne osiągnięcie', False))
 
     doc_rows = []
     for kind, title, is_required in required_rows:
         attached = latest.get(kind)
         if editable and kind != 'fee':
-            source = prof['docs_by_kind'].get(profile_sources[kind])
-            if source and (not attached or attached.get('profile_source_id') != source['id']):
+            source = profile_docs.get(profile_sources[kind])
+            if source and (not attached or attached.get('profile_source_id') != source.pk):
                 attached = {
-                    'id': source['id'], 'kind': kind, 'name': source['name'],
-                    'revision': source['version'], 'from_profile': True,
-                    'view_url': f"/pliki/profil/{source['id']}",
+                    'id': source.pk, 'kind': kind, 'name': source.original_name,
+                    'revision': source.version, 'from_profile': True,
+                    'view_url': f'/pliki/profil/{source.pk}',
                 }
         if attached and 'view_url' not in attached:
             attached = dict(attached, view_url=f"/pliki/dokument/{attached['id']}")
@@ -402,6 +403,9 @@ def application_detail_view(request, app_id):
         'app': app_data,
         'offer': offer,
         'editable': editable,
+        'has_portfolio_field': has_portfolio_field,
+        'can_save_draft': editable and (app_data['degree'] == 'I' or has_portfolio_field),
+        'can_confirm': app_data['status'] == 'qualified' and not app_data['campaign_closed'],
         'can_continue': bool(app_data['status'] in ('waitlist', 'rejected', 'expired', 'withdrawn') and not app_data['campaign_closed'] and offer['open']),
         'can_withdraw': bool(app_data['status'] not in ('withdrawn', 'canceled') and not app_data['sworn_at'] and not app_data['campaign_closed']),
         'doc_rows': doc_rows,

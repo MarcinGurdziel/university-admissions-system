@@ -13,12 +13,44 @@ from .helpers import error_text
 
 
 FAQ = (
-    ('Jak rozpocząć zgłoszenie?', 'Wybierz kierunek i tryb studiów w katalogu. Zapisz szkic, uzupełnij profil i wymagane dokumenty, a potem złóż zgłoszenie przed końcem zapisów.', 'Kierunki studiów', '/kierunki'),
-    ('Gdzie dodać świadectwo i dowód wpłaty?', 'Świadectwo lub dyplom dodaj w Moim profilu. Potwierdzenie przelewu dodaj osobno w zgłoszeniu. Wysłane zgłoszenie zachowuje wersje plików z chwili złożenia.', '', ''),
-    ('Jak komisja sprawdza opłatę?', 'Komisja porównuje kwotę na potwierdzeniu przelewu z opłatą wskazaną w ofercie. Kwotę oraz instrukcję przelewu znajdziesz w szczegółach kierunku i zgłoszenia.', '', ''),
-    ('Kiedy sprawdzę wynik rekrutacji?', 'Po zakończeniu zapisów komisja rozpatruje zgłoszenia i publikuje listę. O publikacji dowiesz się z powiadomienia i w szczegółach swojego zgłoszenia.', 'Harmonogram', '/harmonogram'),
-    ('Co zrobić po zakwalifikowaniu?', 'Potwierdź miejsce w szczegółach zgłoszenia przed końcem tury. Po uruchomieniu kierunku aplikacja poinformuje Cię o ślubowaniu.', '', ''),
-    ('Kiedy poznam wynik wniosku o akademik?', 'Wynik przydziału pojawi się po zakończeniu ostatniej tury. Informacja będzie w zakładce Akademiki oraz w powiadomieniach.', '', ''),
+    ('Zgłoszenie i dokumenty', (
+        ('Jak rozpocząć zgłoszenie?',
+         'Wybierz kierunek i tryb studiów w katalogu. Utwórz szkic, uzupełnij profil i wymagane dokumenty, '
+         'a potem złóż zgłoszenie przed końcem zapisów.', 'Kierunki studiów', '/kierunki'),
+        ('Gdzie dodać świadectwo, dyplom i potwierdzenie wpłaty?',
+         'Świadectwo lub dyplom dodaj w „Moim profilu”. Potwierdzenie przelewu dodaj w szczegółach wybranego zgłoszenia. '
+         'Złożone zgłoszenie zachowuje wersje dokumentów z chwili wysłania.', '', ''),
+        ('Jak komisja sprawdza opłatę?',
+         'Komisja porównuje kwotę na potwierdzeniu przelewu z opłatą wskazaną w ofercie. '
+         'Dane do przelewu są w szczegółach szkicu zgłoszenia.', '', ''),
+        ('Co zrobić, gdy zgłoszenie wróci do uzupełnienia?',
+         'Otwórz zgłoszenie i przeczytaj wiadomość komisji. Popraw dane lub załączniki, '
+         'a następnie złóż zgłoszenie ponownie w trakcie zapisów.', '', ''),
+    )),
+    ('Wyniki i przyjęcie', (
+        ('Co decyduje o kolejności na liście?',
+         'Na I stopniu system wylicza wynik z przedmiotów uwzględnianych przez dany kierunek. '
+         'Na II stopniu liczy się średnia ocen z poprzednich studiów. Na studiach podyplomowych '
+         'decyduje kolejność złożenia kompletnych zgłoszeń.', '', ''),
+        ('Kiedy sprawdzę wynik rekrutacji?',
+         'Komisja publikuje listę po zakończeniu zapisów i rozpatrzeniu zgłoszeń. '
+         'Wynik znajdziesz w szczegółach zgłoszenia, a o publikacji poinformuje Cię aplikacja.',
+         'Harmonogram', '/harmonogram'),
+        ('Co zrobić po zakwalifikowaniu?',
+         'Potwierdź miejsce w szczegółach zgłoszenia przed końcem tury. '
+         'Po uruchomieniu kierunku aplikacja przekaże przyjętym na studia I i II stopnia informację o ślubowaniu.', '', ''),
+    )),
+    ('Akademiki i konto', (
+        ('Jak złożyć wniosek o akademik?',
+         'Złóż zgłoszenie na studia I lub II stopnia i uzupełnij położenie adresu zamieszkania w profilu. '
+         'W zakładce „Akademiki” wybierz preferowany dom i złóż wniosek przed końcem naboru.', '', ''),
+        ('Kiedy poznam wynik wniosku o akademik?',
+         'Przydział miejsc odbywa się przy zamknięciu edycji rekrutacji, po ostatniej turze. '
+         'Wynik pojawi się w zakładce „Akademiki” oraz w powiadomieniach.', '', ''),
+        ('Jak odzyskać dostęp do konta?',
+         'Jeśli masz kod odzyskiwania, możesz użyć go do ustawienia nowego hasła. '
+         'Pomoc przy utracie kodu uzyskasz od administratora systemu.', 'Odzyskaj dostęp', '/odzyskiwanie'),
+    )),
 )
 
 

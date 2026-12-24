@@ -116,7 +116,8 @@ class StubAdmissionsCoreApp:
             }])
         if path == '/api/thresholds':
             return self._json(start_response, 200, [{
-                'name': 'Informatyka', 'faculty': 'WIiM', 'degree_label': 'I stopień', 'mode_label': 'Stacjonarne', 'rounds': ['780 pkt'],
+                'name': 'Informatyka', 'faculty': 'WIiM', 'degree': 'I', 'mode_label': 'Stacjonarne',
+                'values': [{'round': 1, 'label': '780 pkt', 'version': 1, 'historical_cutoff': '780.00'}],
             }])
         if path == '/api/lecturers':
             return self._json(start_response, 200, {

@@ -13,7 +13,7 @@
 <div class="grid-2">
   <div class="card candidate-next">
     <h2 class="card-title">Twój następny krok</h2>
-    {% if need_profile %}
+    {% if need_profile and not pending.needs_next_steps %}
       <p style="font-size:15px; font-weight:700; color:var(--pk-navy); margin:4px 0 8px;">Uzupełnij dane i zdjęcie, aby złożyć zgłoszenie.</p>
       <p class="card-subtitle" style="flex:1;">W „Moim profilu” zapisz PESEL, telefon, adres, wyniki matury/dyplomu oraz zdjęcie profilowe.</p>
       <div><a class="btn" href="/profil">Uzupełnij profil →</a></div>
@@ -25,7 +25,13 @@
         {% elif pending.can_oath %}Możesz teraz złożyć ślubowanie i obejrzeć legitymację.
         {% else %}{{ pending.status_help }}{% endif %}
       </p>
-      <div><a class="btn" href="/zgloszenia/{{ pending.id }}">Otwórz zgłoszenie →</a></div>
+      <div>
+        {% if pending.needs_next_steps %}
+          <a class="btn" href="/zgloszenia/{{ pending.id }}#co-dalej">Co możesz teraz zrobić →</a>
+        {% else %}
+          <a class="btn" href="/zgloszenia/{{ pending.id }}">Otwórz zgłoszenie →</a>
+        {% endif %}
+      </div>
     {% else %}
       <p style="font-size:15px; font-weight:700; color:var(--pk-navy); margin:4px 0 8px;">Wybierz kierunek studiów</p>
       <p class="card-subtitle" style="flex:1;">Przejrzyj ofertę ośmiu wydziałów, sprawdź zasady rekrutacji i utwórz pierwsze zgłoszenie.</p>

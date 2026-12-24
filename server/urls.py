@@ -87,6 +87,7 @@ urlpatterns = [
     path('api/health', api.health), path('api/login', api.login),
     path('api/register', api.register), path('api/recover', api.recover),
     path('api/catalog', api.catalog), path('api/thresholds', api.thresholds),
+    path('api/catalog/<int:offer_id>/related', api.related_catalog_offers),
     path('api/lecturers', api.lecturers), path('api/editorial', api.editorial_content),
     path('api/editorial/media', api.upload_editorial_media),
     path('api/editorial/media/<str:filename>', api.serve_editorial_media),

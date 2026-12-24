@@ -33,6 +33,8 @@
     </div>
     {% if app.sworn_at %}
       <a class="btn btn-teal" href="/zgloszenia/{{ app.id }}/legitymacja">Podgląd legitymacji →</a>
+    {% elif alternatives and not app.needs_next_steps %}
+      <a class="btn btn-secondary btn-sm" href="#pokrewne-kierunki">Pokrewne kierunki ↓</a>
     {% endif %}
   </div>
 
@@ -43,6 +45,42 @@
     <div class="alert alert-warn" style="margin-top:12px;">Wiadomość komisji: {{ app.feedback }}</div>
   {% endif %}
 </div>
+
+{% if app.needs_next_steps %}
+  <section class="card application-next" id="co-dalej" aria-labelledby="co-dalej-title">
+    <h2 class="card-title" id="co-dalej-title">Co możesz teraz zrobić?</h2>
+    {% if can_continue %}
+      <p class="card-subtitle">Zapisy na ten kierunek w turze {{ next_round.number }} trwają do {{ next_round_end }}. Przy ponownym złożeniu użyjesz aktualnych danych z profilu.</p>
+    {% elif next_round %}
+      <p class="card-subtitle">Zapisy na ten kierunek w turze {{ next_round.number }} zaczną się {{ next_round_start }}.</p>
+    {% elif app.campaign_closed %}
+      <p class="card-subtitle">Ta edycja rekrutacji jest zamknięta. W katalogu możesz sprawdzić oferty aktualnej edycji.</p>
+    {% else %}
+      <p class="card-subtitle">Na ten kierunek w tej edycji nie ma już kolejnej tury zapisów.</p>
+    {% endif %}
+    <div class="btn-row">
+      {% if can_continue %}
+        <form method="post" action="/zgloszenia/{{ app.id }}">
+          {% csrf_token %}
+          <input type="hidden" name="op" value="continue">
+          <button type="submit" class="btn">Otwórz szkic w turze {{ next_round.number }} →</button>
+        </form>
+      {% endif %}
+      {% if alternatives %}
+        <a class="btn btn-secondary" href="#pokrewne-kierunki">Zobacz pokrewne kierunki ↓</a>
+      {% else %}
+        <a class="btn btn-secondary" href="/kierunki?degree={{ app.degree }}">Przeglądaj kierunki →</a>
+      {% endif %}
+      {% if next_round and not can_continue %}
+        <a class="btn btn-secondary" href="/harmonogram">Sprawdź harmonogram →</a>
+      {% endif %}
+      {% if app.status == 'rejected' %}
+        <a class="btn btn-secondary" href="/faq#rozmowa">Zapytaj komisję →</a>
+      {% endif %}
+    </div>
+  </section>
+  {% include 'web/partials/related_offers.html' %}
+{% endif %}
 
 {% if app.status == 'confirmed' and app.degree != 'PG' and offer.launch_ready %}
   <div class="card" style="border-color:var(--pk-teal-border); background:var(--pk-teal-bg);"{% if not app.can_oath %} id="slubowanie"{% endif %}>
@@ -131,7 +169,12 @@
 
   <div class="card">
     <h2 class="card-title">Dane zgłoszenia i wynik</h2>
-    {% if app.result %}
+    {% if preview_error %}
+      <div class="alert alert-warn application-preview-warning">
+        <span>{{ preview_error }}</span>
+        <a class="btn btn-secondary btn-sm" href="/profil#{% if app.degree == 'I' %}wyniki-matury{% else %}wyniki-studiow{% endif %}">Przejdź do profilu →</a>
+      </div>
+    {% elif app.result and not editable %}
       <div class="card card-tight" style="background:var(--pk-info-bg); border-color:var(--pk-info-border); margin-bottom:14px;">
         <div class="btn-row" style="justify-content:space-between; margin-bottom:6px;">
           <span class="chip chip-info">Tura {{ app.result.round }} · wersja {{ app.result.version }}</span>
@@ -173,7 +216,7 @@
     {% elif app.preview %}
       <div class="card card-tight" style="background:var(--pk-soft); border-color:var(--pk-border); margin-bottom:14px;">
         <div class="btn-row" style="justify-content:space-between; margin-bottom:4px;">
-          <span class="field-hint">Podgląd punktacji ze złożonych danych</span>
+          <span class="field-hint">{% if editable %}Podgląd z aktualnych danych w profilu{% else %}Punktacja ze złożonego zgłoszenia{% endif %}</span>
           {% if app.preview.policy %}<span class="chip chip-muted">{{ app.preview.policy }}</span>{% endif %}
         </div>
         <div style="font-size:21px; font-weight:800; color:var(--pk-navy);">
@@ -200,8 +243,11 @@
         {% elif app.degree == 'PG' %}
           <div class="score-grid">
             <div class="score-pill"><span>Tytuł dyplomu</span><strong>{{ app.input.diploma|default:"—" }}</strong></div>
-            <div class="score-pill"><span>Czas złożenia</span><strong>{{ app.submitted_fmt }}</strong></div>
+            {% if not editable %}<div class="score-pill"><span>Czas złożenia</span><strong>{{ app.submitted_fmt }}</strong></div>{% endif %}
           </div>
+        {% endif %}
+        {% if editable %}
+          <a class="inline-link" href="/profil#{% if app.degree == 'I' %}wyniki-matury{% else %}wyniki-studiow{% endif %}">Sprawdź dane w profilu →</a>
         {% endif %}
       </div>
     {% else %}
@@ -254,9 +300,9 @@
   </div>
 </div>
 
-{% if editable or can_confirm or can_continue or can_withdraw %}
+{% if editable or can_confirm or can_withdraw %}
   <div class="card application-actions" role="group" aria-label="Akcje zgłoszenia">
-    {% if editable or can_confirm or can_continue %}
+    {% if editable or can_confirm %}
       <div class="application-actions-main">
         {% if editable %}
           {% if can_save_draft %}
@@ -268,12 +314,6 @@
             {% csrf_token %}
             <input type="hidden" name="op" value="confirm">
             <button type="submit" class="btn btn-teal">Potwierdzam przyjęcie na studia ✓</button>
-          </form>
-        {% elif can_continue %}
-          <form method="post" action="/zgloszenia/{{ app.id }}">
-            {% csrf_token %}
-            <input type="hidden" name="op" value="continue">
-            <button type="submit" class="btn">Zgłoś ponownie w bieżącej turze →</button>
           </form>
         {% endif %}
       </div>
@@ -300,21 +340,7 @@
   </div>
 {% endif %}
 
-{% if alternatives %}
-  <section class="card alternatives" id="co-dalej">
-    <h2 class="card-title">Co dalej? Zobacz pokrewne kierunki</h2>
-    <p class="card-subtitle">Te kierunki w tej edycji uwzględniają część tych samych kwalifikacji zawodowych. Otwórz ofertę, aby sprawdzić terminy zapisów.</p>
-    <div class="alternatives-grid">
-      {% for alt in alternatives %}
-        <a class="alternative-card" href="/kierunki/{{ alt.id }}">
-          <strong>{{ alt.name }} →</strong>
-          <span>{% if alt.mode == 'S' %}Stacjonarne{% else %}Niestacjonarne{% endif %}</span>
-          <span>{{ alt.shared|join:", " }}</span>
-        </a>
-      {% endfor %}
-    </div>
-  </section>
-{% endif %}
+{% if not app.needs_next_steps %}{% include 'web/partials/related_offers.html' %}{% endif %}
 
 {% if app.can_oath %}
   <div id="slubowanie" class="card" style="border-color:var(--pk-teal-border); background:var(--pk-teal-bg);">

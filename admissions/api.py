@@ -14,7 +14,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError, ObjectDoesNotExist
 from django.core.validators import validate_email
 from django.db import transaction, IntegrityError
-from django.db.models import Q, Max, Count, Prefetch
+from django.db.models import Q, F, Max, Count, Prefetch
 from django.http import FileResponse, Http404, HttpResponse
 from django.utils.dateparse import parse_datetime
 from django.utils import timezone
@@ -251,13 +251,22 @@ def photo_data(photo):
             'url': f'/profile/photo/{photo.id}'}
 
 
+def current_round_rankings():
+    """Wybiera ostatni wynik bieżącej tury zgłoszenia. Wcześniejsze tury są dostępne w historii."""
+    return (RankingEntry.objects.filter(publication__round_id=F('application__round_id'))
+            .select_related('publication__round').order_by('application_id', '-publication__published_at', '-id')
+            .distinct('application_id'))
+
+
 def application_data(app, profile_photo, has_pesel, *, include_preview=True):
-    entry = next(iter(app.latest_rankings), None)
+    submitted = app.submitted_at is not None and app.status != 'draft'
+    entry = next(iter(app.latest_rankings), None) if submitted else None
     photo = app.oath_photo if app.sworn_at else profile_photo
     oath_block = services.oath_problem(app, photo, has_pesel) if not app.sworn_at else ''
     card_from, card_until = services.student_card_period(app.offer.campaign) if app.sworn_at else (None, None)
+    snapshot = app.input_snapshot if submitted else {}
     result = None
-    if include_preview and app.input_snapshot:
+    if include_preview and snapshot:
         try:
             result = services.calculate(app).explanation
         except RuleError:
@@ -282,13 +291,14 @@ def application_data(app, profile_photo, has_pesel, *, include_preview=True):
             'photo': photo_data(photo), 'photo_approved': bool(photo and photo.approved_at), 'photo_required': app.offer.photo_required,
             'mode_code': app.offer.mode, 'is_demo': app.candidate.is_demo,
             'status_help': help_text,
+            'needs_next_steps': app.status in services.REAPPLICATION_STATUSES or app.status == 'canceled',
             'campaign_closed': app.offer.campaign.closed, 'offer_state': app.offer.state,
             'sworn_at': app.sworn_at, 'student_number': app.student_number,
             'card_valid_from': card_from, 'card_valid_until': card_until,
             'can_oath': not app.sworn_at and not oath_block, 'oath_block': oath_block,
             'fee': str(app.offer.fee), 'portfolio_grade': app.portfolio_grade,
-            'submitted_at': app.submitted_at, 'input': app.input_snapshot,
-            'candidate': f"{app.input_snapshot.get('first_name', app.candidate.first_name)} {app.input_snapshot.get('last_name', app.candidate.last_name)}",
+            'submitted_at': app.submitted_at if submitted else None, 'input': snapshot,
+            'candidate': f"{snapshot.get('first_name', app.candidate.first_name)} {snapshot.get('last_name', app.candidate.last_name)}",
             'email': app.candidate.email, 'preview': result,
             'documents': [{'id': d.id, 'kind': d.kind, 'label': d.get_kind_display(), 'name': d.original_name, 'revision': d.revision,
                            'from_profile': bool(d.profile_source_id), 'profile_source_id': d.profile_source_id}
@@ -373,6 +383,13 @@ def catalog(request):
 
 
 @api_view(['GET'])
+@permission_classes([AllowAny])
+def related_catalog_offers(request, offer_id):
+    source = Offer.objects.select_related('campaign', 'program').get(pk=offer_id)
+    return Response(catalogue.related_offers(source, request.user))
+
+
+@api_view(['GET'])
 @authentication_classes([])
 @permission_classes([AllowAny])
 def thresholds(request):
@@ -404,8 +421,7 @@ def workspace(request):
     campaign = requested_campaign(request)
     now = campaign.now()
     rounds = list(campaign.rounds.values('id', 'degree', 'number', 'start', 'application_end', 'end'))
-    latest_rankings = (RankingEntry.objects.select_related('publication__round')
-                       .order_by('application_id', '-publication__published_at', '-id').distinct('application_id'))
+    latest_rankings = current_round_rankings()
     apps = (Application.objects.filter(offer__campaign=campaign)
             .select_related('candidate', 'offer__program__faculty', 'offer__campaign', 'offer__stats', 'round', 'oath_photo')
             .prefetch_related(Prefetch('documents', Document.objects.order_by('kind', '-revision')),

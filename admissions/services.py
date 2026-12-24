@@ -18,6 +18,7 @@ from .mailing import record_notifications
 
 
 BATCH_OPERATION_LIMIT = 250
+REAPPLICATION_STATUSES = frozenset({'waitlist', 'expired', 'withdrawn', 'rejected'})
 
 
 def current_campaign():
@@ -88,6 +89,15 @@ def active_round(offer):
     return Round.objects.filter(campaign=offer.campaign, degree=offer.degree, start__lte=now, end__gt=now).first()
 
 
+def next_application_round(app):
+    """Pierwsza późniejsza tura tego kierunku, w której zapisy trwają lub dopiero się rozpoczną."""
+    offer = app.offer
+    if app.status not in REAPPLICATION_STATUSES or offer.campaign.closed or offer.state != 'open':
+        return None
+    return offer.campaign.rounds.filter(degree=offer.degree, number__gt=app.round.number,
+                                        application_end__gt=offer.campaign.now()).order_by('start').first()
+
+
 def check_open(offer, round_):
     reason = submission_block_reason(offer)
     if reason:
@@ -143,8 +153,11 @@ def locked_application(app_id, user, staff=False):
         require_staff(user)
     elif app.candidate_id != user.id or user.role != 'candidate':
         raise PermissionDenied('To zgłoszenie nie należy do Ciebie.')
-    elif not User.objects.select_for_update(no_key=True).values_list('is_active', flat=True).get(pk=user.pk):
-        raise PermissionDenied('To konto jest zablokowane.')
+    else:
+        candidate = User.objects.select_for_update(no_key=True).get(pk=user.pk)
+        if not candidate.is_active:
+            raise PermissionDenied('To konto jest zablokowane.')
+        app.candidate = candidate
     return app
 
 
@@ -347,8 +360,10 @@ def review(user, app_id, data):
     return app
 
 
-def calculate(app):
-    """Wylicza wynik punktowy zgłoszenia na podstawie zamrożonej migawki wejściowej oraz ocen komisji."""
+def calculate(app, *, profile_input=None):
+    """Liczy wynik z migawki i ocen komisji albo podgląd z aktualnego profilu."""
+    if profile_input is not None:
+        return STRATEGIES[app.offer.degree].calculate(profile_input)
     data = dict(app.input_snapshot)
     data.update(bonus_approved=app.bonus_approved, bonus_points=app.bonus_points,
                 excellent_portfolio=app.offer.portfolio_bonus and app.portfolio_grade == 'excellent',
@@ -470,14 +485,23 @@ def _apply_candidate_decision(user, app, action):
             return app
         if app.status in ['canceled', 'expired'] or app.offer.campaign.closed:
             raise ValidationError('Ta rekrutacja jest już zakończona.')
+        if app.status == 'draft':
+            app.submitted_at = None
         app.status = 'withdrawn'
     elif action == 'continue':
         round_ = active_round(app.offer)
         check_open(app.offer, round_)
-        if app.status not in ['waitlist', 'expired', 'withdrawn', 'rejected'] or round_.number <= app.round.number:
+        if app.status not in REAPPLICATION_STATUSES or round_.number <= app.round.number:
             raise ValidationError('Ponowne zgłoszenie jest dostępne w kolejnej turze.')
         app.round, app.status = round_, 'draft'
+        app.submitted_at = None
+        app.payment_amount = None
         app.payment_approved = False
+        app.portfolio_grade = 'none'
+        app.bonus_approved = False
+        app.bonus_points = 0
+        app.bonus_category = ''
+        app.reviewed_by = None
         app.feedback = ''
     else:
         raise ValidationError('Nieznana czynność.')

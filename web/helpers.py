@@ -15,7 +15,7 @@ from admissions.domain import RuleError
 from admissions.models import (
     AcademicAverage, AllowedProfession, AllowedSubject, Application, Campaign,
     CandidateContact, CandidateIdentity, Diploma, Document, Faculty, Offer,
-    ProfileDocument, ProfilePhoto, Publication, RankingEntry, Residence,
+    ProfileDocument, ProfilePhoto, Publication, Residence,
 )
 from portable import config as portable_config
 
@@ -191,8 +191,7 @@ def filtered_applications(user, campaign, *, app_ids=None, status='', mode='', q
 
 def user_applications(user, campaign, *, app_ids=None, status='', mode='', q='', include_preview=True):
     """Pobiera pełne dane zgłoszeń z danej edycji (dla kandydata wyłącznie własne)."""
-    latest_rankings = (RankingEntry.objects.select_related('publication__round')
-                       .order_by('application_id', '-publication__published_at', '-id').distinct('application_id'))
+    latest_rankings = api_views.current_round_rankings()
     apps = list(filtered_applications(user, campaign, app_ids=app_ids, status=status, mode=mode, q=q)
                 .select_related('candidate', 'offer__program__faculty', 'offer__campaign', 'offer__stats', 'round', 'oath_photo')
                 .prefetch_related(Prefetch('documents', Document.objects.order_by('kind', '-revision')),
@@ -209,12 +208,11 @@ def user_applications(user, campaign, *, app_ids=None, status='', mode='', q='',
     ]
 
 
-def single_application(user, app_id):
+def single_application(user, app_id, *, include_preview=True):
     """Wczytuje i formatuje pojedyncze zgłoszenie bez skanowania całej edycji, z zachowaniem izolacji kandydata."""
     if not user:
         return None
-    latest_rankings = (RankingEntry.objects.select_related('publication__round')
-                       .order_by('application_id', '-publication__published_at', '-id').distinct('application_id'))
+    latest_rankings = api_views.current_round_rankings()
     qs = (Application.objects.filter(pk=app_id)
           .select_related('candidate', 'offer__program__faculty', 'offer__campaign', 'offer__stats', 'round', 'oath_photo')
           .prefetch_related(Prefetch('documents', Document.objects.order_by('kind', '-revision')),
@@ -226,7 +224,7 @@ def single_application(user, app_id):
         return None
     photo = services.current_photo(app.candidate_id)
     has_pesel = CandidateIdentity.objects.filter(user_id=app.candidate_id).exists()
-    return _decorate_application(app, photo, has_pesel, include_preview=True)
+    return _decorate_application(app, photo, has_pesel, include_preview=include_preview)
 
 
 def commission_dashboard_insights(campaign, offers):

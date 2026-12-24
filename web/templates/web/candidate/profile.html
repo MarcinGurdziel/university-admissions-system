@@ -190,7 +190,7 @@
   </div>
 
   <div class="grid-2">
-    <div class="card">
+    <div class="card" id="wyniki-studiow">
       <h2 class="card-title">Ukończone studia (II stopień / Podyplomowe)</h2>
       <div class="field">
         <label for="id_diploma">Tytuł zawodowy (co najmniej I stopnia: np. inżynier, licencjat, magister)</label>
@@ -210,11 +210,12 @@
       </div>
     </div>
 
-    <div class="card">
+    <div class="card" id="wyniki-matury">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
         <h2 class="card-title" style="margin:0;">Wyniki matury i kwalifikacje (I stopień)</h2>
         <button type="button" class="btn btn-secondary btn-sm" @click="addExam()" :disabled="exams.length >= 15 || !nextUnusedCombo()">+ Dodaj wynik</button>
       </div>
+      <p class="card-subtitle">Zapisane tu wyniki będą użyte przy następnym złożeniu zgłoszenia. Zgłoszenie już wysłane zachowuje wyniki z chwili złożenia.</p>
       <template x-if="!exams.length">
         <p class="card-subtitle">Brak zapisanych wyników egzaminów. Kliknij „+ Dodaj wynik”.</p>
       </template>

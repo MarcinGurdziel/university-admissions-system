@@ -36,6 +36,9 @@
     {% if a.feedback %}
       <div class="alert alert-warn" style="margin:8px 0;">Wiadomość komisji: {{ a.feedback }}</div>
     {% endif %}
+    {% if a.needs_next_steps %}
+      <a class="btn btn-secondary btn-sm" href="/zgloszenia/{{ a.id }}#co-dalej">Co możesz teraz zrobić →</a>
+    {% endif %}
     {% if a.sworn_at %}
       <div class="alert alert-success" style="margin:8px 0;">
         <span>Gratulacje! Ślubowanie zapisane — możesz obejrzeć podgląd legitymacji.</span>

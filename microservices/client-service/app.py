@@ -73,6 +73,24 @@ def _application_deadline(value):
     return date.strftime('%d.%m.%Y %H:%M')
 
 
+def _related_offers_section(offers):
+    if not offers:
+        return ''
+    cards = []
+    for offer in offers:
+        reason = offer['reason']
+        if offer['shared']:
+            reason += ' · ' + ', '.join(offer['shared'])
+        cards.append(
+            f'<a class="alternative-card" href="/kierunki/{int(offer["id"])}" style="--faculty-color:{_esc(offer["color"])};">'
+            f'<strong>{_esc(offer["name"])} →</strong><span>{_esc(offer["faculty"])} · {_esc(offer["mode_label"])}</span>'
+            f'<span>{_esc(reason)}</span><small>{_esc(offer["registration"])}</small></a>'
+        )
+    return ('<section class="card alternatives" id="pokrewne-kierunki" aria-labelledby="pokrewne-kierunki-title">'
+            '<h2 class="card-title" id="pokrewne-kierunki-title">Pokrewne kierunki</h2>'
+            f'<div class="alternatives-grid">{"".join(cards)}</div></section>')
+
+
 class WebClientApp:
     """Samodzielny mikroserwis WSGI (PEP 3333) renderujący Portal Webowy PK na bazie API Gateway."""
 
@@ -453,13 +471,16 @@ class WebClientApp:
             else:
                 rules = '<p>O kwalifikacji decyduje kolejność złożenia kompletnego zgłoszenia i dyplom co najmniej I stopnia.</p>'
             tuition_txt = f"{_esc(offer['tuition_per_semester'])} zł / semestr" if offer.get('tuition_per_semester') else 'Bezpłatne'
+            related_code, related_offers = self._api('GET', f'/api/catalog/{offer_id}/related', token=token if user else '', req_id=req_id)
+            related_section = _related_offers_section(related_offers) if related_code == 200 and isinstance(related_offers, list) else ''
+            related_link = '<a class="offer-related-link" href="#pokrewne-kierunki">Pokrewne kierunki ↓</a>' if related_section else ''
             body = (
                 '<a class="back-link" href="/kierunki">← Katalog kierunków</a>'
                 f'<section class="hero offer-hero" style="--offer-accent:{_esc(offer["color"])};">'
                 f'<div class="hero-bg" style="background-image:url(\'{_esc(_safe_url(offer.get("image_url"), "/assets/kampus-pk.jpg"))}\');"></div>'
                 f'<div class="hero-overlay"></div><div class="hero-content"><div class="offer-faculty">{_esc(offer["faculty_name"])}</div>'
                 f'<h1>{_esc(offer["name"])}</h1><p class="offer-mode">{_esc(offer["degree_label"])} · {_esc(offer["mode_label"])}</p>'
-                f'<div class="offer-primary">{apply_box}<span class="offer-deadline">{_esc(deadline)}</span></div></div></section>'
+                f'<div class="offer-primary">{apply_box}<span class="offer-deadline">{_esc(deadline)}</span>{related_link}</div></div></section>'
                 f'{other_modes}<div class="grid-2">'
                 f'<div class="card"><h2 class="card-title">Parametry oferty</h2>'
                 f'<p>{_esc(offer["description"])}</p>'
@@ -469,7 +490,7 @@ class WebClientApp:
                 '<div class="card"><h2 class="card-title">O kierunku</h2>'
                 f'<p>{_esc(story.get("lead", ""))}</p>'
                 f'<p><strong>Przykładowy projekt:</strong> {_esc(story.get("project", "—"))}</p>'
-                f'<p><strong>Kariera:</strong> {_esc(story.get("career", "—"))}</p></div></div>'
+                f'<p><strong>Kariera:</strong> {_esc(story.get("career", "—"))}</p></div></div>{related_section}'
             )
             return self._html(start_response, offer['name'], body, active='catalog', user=user, csrf=csrf, extra_headers=extra_hdrs)
 
@@ -605,14 +626,20 @@ class WebClientApp:
             if user.get('role') == 'commission':
                 return self._redirect(start_response, '/komisja/pulpit', extra_hdrs)
             apps = ws.get('applications') or []
-            apps_html = ''.join(
-                f'<tr><td><a href="/zgloszenia/{int(a["id"])}">{_esc(a["name"])}</a></td><td>{_esc(a["degree"])} · {_esc(a["mode"])}</td>'
-                f'<td><span class="chip">{_esc(a["status_label"])}</span></td></tr>'
-                if a.get('id') is not None else
-                f'<tr><td>{_esc(a["name"])}</td><td>{_esc(a["degree"])} · {_esc(a["mode"])}</td>'
-                f'<td><span class="chip">{_esc(a["status_label"])}</span></td></tr>'
-                for a in apps[:20]
-            )
+            application_rows = []
+            for app in apps[:20]:
+                name = _esc(app['name'])
+                status = f'<span class="chip">{_esc(app["status_label"])}</span>'
+                if app.get('id') is not None:
+                    link = f'/zgloszenia/{int(app["id"])}'
+                    name = f'<a href="{link}">{name}</a>'
+                    if app.get('needs_next_steps'):
+                        status += f'<a href="{link}#co-dalej">Co możesz teraz zrobić →</a>'
+                application_rows.append(
+                    f'<tr><td>{name}</td><td>{_esc(app["degree"])} · {_esc(app["mode"])}</td>'
+                    f'<td><div class="btn-row">{status}</div></td></tr>'
+                )
+            apps_html = ''.join(application_rows)
             ev_code, ev_data = self._api('GET', '/events/recent', token=token, params={'limit': '5'}, req_id=req_id)
             events_list = (ev_data or {}).get('events', []) if ev_code == 200 and isinstance(ev_data, dict) else []
             ev_html = ''.join(
@@ -645,8 +672,11 @@ class WebClientApp:
                 return self._send(start_response, 403, b'Invalid CSRF token', 'text/plain; charset=utf-8')
             oid = path.split('/')[-1]
             if token and oid.isdigit():
-                self._api('POST', '/api/action', token=token, payload={'action': 'create_application', 'offer_id': int(oid)}, req_id=req_id)
-            return self._redirect(start_response, '/pulpit', extra_hdrs)
+                code, result = self._api('POST', '/api/action', token=token, payload={'action': 'create_application', 'offer_id': int(oid)}, req_id=req_id)
+                if code == 200 and isinstance(result, dict) and type(result.get('id')) is int:
+                    return self._redirect(start_response, f'/zgloszenia/{result["id"]}', extra_hdrs)
+                return self._redirect(start_response, f'/kierunki/{int(oid)}', extra_hdrs)
+            return self._redirect(start_response, '/kierunki', extra_hdrs)
 
         return self._html(start_response, '404', '<div class="card"><h1>404 — Nie znaleziono strony</h1><a class="btn btn-secondary" href="/">Strona główna</a></div>',
                           csrf=csrf, status_code=404, extra_headers=extra_hdrs)

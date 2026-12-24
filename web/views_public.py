@@ -20,6 +20,7 @@ from admissions.academic_staff import catalog as lecturers_catalog
 from admissions.auth import issue_session
 from admissions.content import IMAGES, krakow_credits
 from admissions.models import Offer, Session, User
+from admissions.offers import related_offers
 from .auth import (
     CAMPAIGN_COOKIE, WEB_ALLOWED_ROLES, clear_session_cookie, login_rate_limited,
     redirect_with_flash, safe_redirect_target, selected_campaign, set_flash,
@@ -389,7 +390,7 @@ def catalog_view(request):
 
 @web_view()
 def offer_detail_view(request, offer_id):
-    obj = Offer.objects.filter(pk=offer_id).select_related('campaign').first()
+    obj = Offer.objects.filter(pk=offer_id).select_related('campaign', 'program').first()
     if not obj:
         return render(request, 'web/error.html', {'title': 'Nie znaleziono kierunku', 'message': 'Wskazana oferta nie istnieje.'}, status=404)
     siblings = catalog_offers(obj.campaign, program_degree=(obj.program_id, obj.degree))
@@ -406,6 +407,7 @@ def offer_detail_view(request, offer_id):
         'offer': offer,
         'siblings': siblings,
         'existing_app_id': existing_app_id,
+        'alternatives': related_offers(obj, request.web_user),
         'informator_url': disc_links['informator_url'],
         'syllabus_url': disc_links['syllabus_url'],
         'fees_url': disc_links['fees_url'],

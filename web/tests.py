@@ -201,12 +201,73 @@ class WebPortalTests(TestCase):
             AllowedProfession(offer=source, name=tech), AllowedProfession(offer=peer, name=tech),
         ])
         app = services.create_application(account, source.pk)
-        self.assertNotContains(cand.get(f'/zgloszenia/{app.pk}'), 'Co dalej? Zobacz pokrewne kierunki')
-        app.status = 'submitted'
+        path = f'/zgloszenia/{app.pk}'
+        self.assertContains(cand.get(path), 'Pokrewne kierunki')
+        app.status = 'rejected'
         app.save(update_fields=['status'])
-        response = cand.get(f'/zgloszenia/{app.pk}')
-        self.assertEqual([o['id'] for o in response.context['alternatives']], [peer.pk])
+        response = cand.get(path)
+        self.assertContains(response, 'Co możesz teraz zrobić?')
+        self.assertFalse(response.context['can_continue'])
+        self.assertEqual(response.context['next_round'].number, 2)
+        self.assertEqual([(o['id'], o['shared']) for o in response.context['alternatives']], [(peer.pk, [tech])])
+        self.assertContains(cand.get('/zgloszenia'), path + '#co-dalej')
+        self.assertContains(cand.get(f'/kierunki/{source.pk}'), f'/kierunki/{peer.pk}')
+        self.assertEqual([o['id'] for o in self.client.get(f'/api/catalog/{source.pk}/related').json()], [peer.pk])
         self.assertFalse(account.exam_results.filter(subject=tech).exists())
+        services.create_application(account, peer.pk)
+        self.assertNotIn(peer.pk, [o['id'] for o in cand.get(path).context['alternatives']])
+
+    def test_application_after_rejection_previews_and_submits_latest_profile_results(self):
+        account = User.objects.get(email='kandydat@demo.local')
+        commission = User.objects.get(email='komisja@demo.local')
+        campaign = services.current_campaign()
+        offers = campaign.offers.filter(degree='I', mode='S', state='open', portfolio_required=False,
+                                         allowed_subjects__subject='informatyka').exclude(applications__candidate=account)
+        first, second = list(offers.order_by('pk')[:2])
+
+        def set_results(math, extended):
+            account.exam_results.all().delete()
+            ExamResult.objects.bulk_create([
+                ExamResult(user=account, subject='matematyka', level='basic', value=math),
+                ExamResult(user=account, subject='informatyka', level='extended', value=extended),
+            ])
+
+        def submit_offer(offer):
+            app = services.create_application(account, offer.pk)
+            Document.objects.create(application=app, kind='fee', revision=1, file='test.pdf',
+                                    original_name='test.pdf', sha256='0' * 64)
+            return services.submit(account, app.pk)
+
+        set_results(91, 83)
+        old = submit_offer(first)
+        set_results(72, 64)
+        other = submit_offer(second)
+        self.assertEqual((other.input_snapshot['M'], other.input_snapshot['P1']), ('72.00', '64.00'))
+        services.review(commission, old.pk, {'decision': 'reject', 'feedback': 'Proszę poprawić dokument.'})
+
+        candidate, _ = self._web_login(account.email)
+        url = f'/zgloszenia/{old.pk}'
+        rejected = candidate.get(url)
+        self.assertEqual(rejected.context['app']['preview']['M'], '91.00')
+        self.assertNotContains(rejected, 'Otwórz szkic w turze')
+        round2 = campaign.rounds.get(degree='I', number=2)
+        campaign.demo_clock = round2.start
+        campaign.save(update_fields=['demo_clock'])
+        self.assertContains(candidate.get(url), 'Otwórz szkic w turze 2')
+        draft = candidate.post(url, {'op': 'continue'}, follow=True)
+        self.assertContains(draft, 'Podgląd z aktualnych danych w profilu')
+        self.assertEqual((draft.context['app']['preview']['M'], draft.context['app']['preview']['P1']), ('72.00', '64.00'))
+        self.assertIsNone(draft.context['app']['submitted_at'])
+
+        account.exam_results.filter(level='extended').delete()
+        incomplete = candidate.get(url)
+        self.assertIsNone(incomplete.context['app']['preview'])
+        self.assertContains(incomplete, 'Dodaj co najmniej jeden dopuszczony przedmiot')
+        set_results(74, 69)
+        self.assertRedirects(candidate.post(url, {'op': 'submit', 'expected_round': '2'}), url, fetch_redirect_response=False)
+        old.refresh_from_db()
+        self.assertEqual((old.status, old.round.number), ('submitted', 2))
+        self.assertEqual((old.input_snapshot['M'], old.input_snapshot['P1']), ('74.00', '69.00'))
 
     def test_admin_blocked_from_web_portal(self):
         client, resp = self._web_login('admin@demo.local')

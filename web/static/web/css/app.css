@@ -839,6 +839,7 @@ tbody tr:hover { background: var(--pk-hover); }
 .offer-hero .offer-mode { font-weight: 600; margin-bottom: 22px; }
 .offer-primary { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .offer-deadline { color: #fff; padding: 5px 10px; border-radius: 6px; background: #153D66; font-weight: 600; }
+.offer-related-link, .offer-related-link:hover { color: #E5F0FB; text-decoration: underline; font-weight: 600; }
 .offer-mode-selected { padding: 7px 12px; }
 .offer-intro p { margin: 0 0 10px; max-width: 75ch; }
 .offer-intro p:last-child { margin-bottom: 0; }
@@ -869,6 +870,9 @@ tbody tr:hover { background: var(--pk-hover); }
 .application-heading .field-hint { margin-top: 6px; }
 .application-detail-grid { align-items: start; margin-bottom: 16px; }
 .application-detail-grid > .card { margin-bottom: 0; }
+.application-next { border-inline-start: 4px solid var(--pk-info); }
+.application-preview-warning { flex-wrap: wrap; }
+.application-detail-grid .inline-link { display: inline-block; margin-top: 8px; text-decoration: underline; }
 .application-rule {
   margin-bottom: 12px; padding: 11px 14px; border-radius: 9px;
   background: var(--pk-soft); border: 1px solid var(--pk-border);
@@ -884,14 +888,18 @@ tbody tr:hover { background: var(--pk-hover); }
 .housing-status { display: flex; justify-content: space-between; align-items: center; gap: 20px; flex-wrap: wrap; }
 .housing-status-text, .review-heading { flex: 1 1 250px; min-width: 0; }
 .housing-award { border-color: var(--pk-teal-border); background: var(--pk-teal-bg); }
-#wynik-akademika, #slubowanie, #rozmowa, .notice { scroll-margin-top: 80px; }
+#wynik-akademika, #slubowanie, #rozmowa, #co-dalej, #pokrewne-kierunki, #wyniki-matury, #wyniki-studiow, .notice {
+  scroll-margin-top: 80px;
+}
 .alternatives { border-top: 4px solid #0F6A58; }
 .alternatives-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 10px; }
 .alternative-card {
   display: flex; flex-direction: column; gap: 6px; padding: 13px; color: var(--pk-navy);
-  border: 1px solid var(--pk-teal-border); border-radius: 10px; background: var(--pk-teal-bg);
+  border: 1px solid var(--pk-border); border-inline-start: 3px solid var(--faculty-color, var(--pk-teal));
+  border-radius: 10px; background: var(--pk-soft); overflow-wrap: anywhere;
 }
-.alternative-card:hover { background: var(--pk-teal-bg); }
+.alternative-card:hover { background: var(--pk-info-bg); }
+.alternative-card small { margin-top: auto; font-size: 12px; color: var(--pk-navy); }
 .alternative-card span, .notice p { color: var(--pk-muted); }
 .notice header, .support-hero {
   display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 10px;

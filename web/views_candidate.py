@@ -7,17 +7,19 @@ from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Max
 from django.shortcuts import get_object_or_404, redirect, render
+from rest_framework.exceptions import ValidationError
 
 from admissions import api as api_views, editorial, housing, profiles, services
 from admissions.campus import WELCOME_NOTIFICATION, WELCOME_OATH_INSTRUCTION
-from admissions.content import BRAND_COLORS, dashboard_slides
-from admissions.domain import number, valid_higher_diploma_title
+from admissions.content import BRAND_COLORS
+from admissions.domain import RuleError, number, valid_higher_diploma_title
 from admissions.identity import demo_pesel
 from admissions.models import (
     AcademicAverage, AllowedProfession, AllowedSubject, Application, Campaign,
     CandidateContact, CandidateIdentity, Diploma, Document, ExamResult,
     ProfileDocument, ProfilePhoto, Residence, User,
 )
+from admissions.offers import related_offers
 from admissions.policies import OATH_TEXT
 from .auth import redirect_with_flash, safe_redirect_target, selected_campaign, web_view
 from .helpers import (
@@ -25,32 +27,6 @@ from .helpers import (
     single_application, user_applications,
 )
 from .notification_links import notice_link
-
-
-def _alternatives(app):
-    offer = app.offer
-    if (offer.degree != 'I' or offer.campaign.closed
-            or app.status not in ('submitted', 'correction', 'verified', 'qualified', 'waitlist')):
-        return []
-    professions = offer.allowed_professions.values('name')
-    applied = app.candidate.applications.filter(offer__campaign=offer.campaign).values('offer__program_id')
-    rows = (AllowedProfession.objects.filter(
-        name__in=professions, offer__campaign=offer.campaign, offer__degree=offer.degree,
-        offer__state='open',
-    ).exclude(offer__program_id__in=applied)
-        .values_list('offer__program_id', 'offer__program__name', 'offer__id', 'offer__mode', 'name')
-        .order_by('offer__program__name', '-offer__mode', 'offer__id', 'name'))
-    by_offer = {}
-    for program, name, ident, mode, qualification in rows:
-        item = by_offer.setdefault(ident, {'program': program, 'name': name, 'id': ident, 'mode': mode, 'shared': []})
-        item['shared'].append(qualification)
-    ranked = sorted(by_offer.values(), key=lambda o: (-len(o['shared']), o['name'].casefold(), o['mode'] != offer.mode))
-    result = {}
-    for item in ranked:
-        result.setdefault(item['program'], item)
-        if len(result) == 3:
-            break
-    return list(result.values())
 
 
 @web_view(roles=('candidate',))
@@ -64,6 +40,7 @@ def dashboard_view(request):
     pending = next((a for a in apps if a.get('can_oath')), None)
     pending = pending or next((a for a in apps if a['status'] in ('qualified', 'correction', 'draft')), None)
     pending = pending or next((a for a in apps if a['status'] in ('confirmed', 'submitted', 'verified')), None)
+    pending = pending or next((a for a in apps if a['needs_next_steps']), None)
 
     need_profile = not (pending and pending['status'] == 'confirmed') and (
         not profiles.profile_complete(user) or not ProfilePhoto.objects.filter(user=user).exists()
@@ -336,7 +313,7 @@ def application_detail_view(request, app_id):
                     labels = {
                         'confirm': 'Potwierdzono przyjęcie na studia.',
                         'withdraw': 'Zgłoszenie zostało wycofane.',
-                        'continue': 'Zgłoszenie przeniesiono do kolejnej tury.',
+                        'continue': 'Szkic jest gotowy w nowej turze. Sprawdź aktualne dane z profilu i złóż zgłoszenie.',
                     }
                     msg = labels[op]
                 elif op == 'oath':
@@ -348,11 +325,21 @@ def application_detail_view(request, app_id):
         except Exception as exc:
             return redirect_with_flash(f'/zgloszenia/{app_id}', error_text(exc), 'error', request)
 
-    app_data = single_application(user, app_id)
     offer = catalog_offers(app_obj.offer.campaign, offer_ids=[app_obj.offer_id])[0]
+    editable = app_obj.status in ('draft', 'correction') and offer['open']
+    app_data = single_application(user, app_id, include_preview=not editable)
+    preview_error = ''
+    if editable:
+        try:
+            current_input = services.input_snapshot(app_obj)
+            app_data['preview'] = services.calculate(app_obj, profile_input=current_input).explanation
+            app_data['input'] = current_input
+        except (ValidationError, RuleError) as exc:
+            preview_error = error_text(exc)
+    next_round = services.next_application_round(app_obj)
+    can_continue = bool(next_round and offer['open'] and offer['round'] == next_round.number)
     profile_docs = {doc.kind: doc for doc in profiles.latest_documents(user)}
 
-    editable = app_data['status'] in ('draft', 'correction') and offer['open']
     has_portfolio_field = offer['portfolio_required'] or offer['portfolio_bonus']
     latest = {}
     for d in app_data['documents']:
@@ -403,14 +390,20 @@ def application_detail_view(request, app_id):
         'app': app_data,
         'offer': offer,
         'editable': editable,
+        'preview_error': preview_error,
         'has_portfolio_field': has_portfolio_field,
         'can_save_draft': editable and (app_data['degree'] == 'I' or has_portfolio_field),
-        'can_confirm': app_data['status'] == 'qualified' and not app_data['campaign_closed'],
-        'can_continue': bool(app_data['status'] in ('waitlist', 'rejected', 'expired', 'withdrawn') and not app_data['campaign_closed'] and offer['open']),
-        'can_withdraw': bool(app_data['status'] not in ('withdrawn', 'canceled') and not app_data['sworn_at'] and not app_data['campaign_closed']),
+        'can_confirm': (app_obj.status == 'qualified' and offer['state'] == 'open'
+                        and not app_data['campaign_closed'] and app_obj.offer.campaign.now() < app_obj.round.end),
+        'can_continue': can_continue,
+        'next_round': next_round,
+        'next_round_start': fmt_dt(next_round.start) if next_round else '',
+        'next_round_end': fmt_dt(next_round.application_end) if can_continue else '',
+        'can_withdraw': (app_obj.status not in ('withdrawn', 'canceled', 'rejected', 'expired')
+                         and not app_data['sworn_at'] and not app_data['campaign_closed']),
         'doc_rows': doc_rows,
         'history_rows': history_rows,
-        'alternatives': _alternatives(app_obj),
+        'alternatives': related_offers(app_obj.offer, user) if app_obj.status != 'confirmed' and not app_obj.sworn_at else [],
         'oath_text': OATH_TEXT,
         'onboarding_links': {
             'plan': dept_plans.get(offer['faculty']) or ed_links['schedules'],

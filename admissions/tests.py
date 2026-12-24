@@ -230,6 +230,16 @@ class WorkflowTests(Fixture, TestCase):
         a.refresh_from_db()
         self.assertEqual(a.round.number, 2)
         self.assertEqual(a.status, 'draft')
+        apps = self.client.get('/api/workspace').json()['applications']
+        draft = next(app for app in apps if app['id'] == a.pk)
+        for field in ('result', 'preview', 'submitted_at'):
+            self.assertIsNone(draft[field], field)
+        self.assertEqual(draft['input'], {})
+        self.assertTrue(a.ranking_entries.filter(publication__round=r).exists())
+        services.candidate_decision(self.candidate, a.id, 'withdraw')
+        withdrawn = next(app for app in self.client.get('/api/workspace').json()['applications'] if app['id'] == a.pk)
+        self.assertIsNone(withdrawn['submitted_at'])
+        self.assertIsNone(withdrawn['preview'])
 
     def test_final_thresholds_and_minimum(self):
         for i in [1, 2]:

@@ -26,6 +26,7 @@
       {% else %}
         <span class="offer-deadline">Zapisy zamknięte</span>
       {% endif %}
+      {% if alternatives %}<a class="offer-related-link" href="#pokrewne-kierunki">Pokrewne kierunki ↓</a>{% endif %}
     </div>
   </div>
 </section>
@@ -141,4 +142,5 @@
     </div>
   </div>
 </div>
+{% include 'web/partials/related_offers.html' %}
 {% endblock %}

@@ -3,6 +3,7 @@ from django.http import HttpResponse
 from django.shortcuts import redirect, render
 from admissions import api as api_views
 from .auth import web_view
+from .notification_links import notice_link
 
 
 @web_view(roles=('candidate', 'commission'))
@@ -26,12 +27,14 @@ def sync_view(request):
         return HttpResponse(status=204)
     toast_title, toast_body, toast_href, toast_label = '', '', '', ''
     if has_new_unread:
-        latest = request.web_user.notifications.filter(read=False).order_by('-created_at', '-id').first()
+        latest = (request.web_user.notifications.filter(read=False)
+                  .select_related('target_application__offer').order_by('-created_at', '-id').first())
         if latest:
             toast_title = latest.title
             toast_body = latest.message
-            toast_href = '/powiadomienia'
-            toast_label = 'Zobacz powiadomienia'
+            toast_href, toast_label = notice_link(latest, request.web_user)
+            if not toast_href:
+                toast_href, toast_label = '/powiadomienia', 'Zobacz powiadomienia'
     elif changed and role == 'commission':
         toast_title = 'Nowe zmiany w naborze'
         toast_body = 'Na serwerze pojawiły się nowe zgłoszenia lub zaktualizowany stan naboru.'

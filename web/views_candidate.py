@@ -3,26 +3,30 @@ from html import escape
 from pathlib import Path
 from django.conf import settings
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Max
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
+from rest_framework.exceptions import ValidationError
 
 from admissions import api as api_views, editorial, housing, profiles, services
 from admissions.campus import WELCOME_NOTIFICATION, WELCOME_OATH_INSTRUCTION
-from admissions.content import BRAND_COLORS, dashboard_slides
-from admissions.domain import number, valid_higher_diploma_title
+from admissions.content import BRAND_COLORS
+from admissions.domain import RuleError, number, valid_higher_diploma_title
 from admissions.identity import demo_pesel
 from admissions.models import (
     AcademicAverage, AllowedProfession, AllowedSubject, Application, Campaign,
     CandidateContact, CandidateIdentity, Diploma, Document, ExamResult,
     ProfileDocument, ProfilePhoto, Residence, User,
 )
+from admissions.offers import related_offers
 from admissions.policies import OATH_TEXT
 from .auth import redirect_with_flash, safe_redirect_target, selected_campaign, web_view
 from .helpers import (
     candidate_profile_context, catalog_offers, error_text, fmt_dt, fmt_km,
     single_application, user_applications,
 )
+from .notification_links import notice_link
 
 
 @web_view(roles=('candidate',))
@@ -30,22 +34,23 @@ def dashboard_view(request):
     """Pulpit kandydata z priorytetowymi zadaniami, terminami tur, stanem akademika i linkami startowymi."""
     user = request.web_user
     campaign = selected_campaign(request)
-    apps = user_applications(user, campaign)
-    offers = catalog_offers(campaign, offer_ids={a['offer_id'] for a in apps}) if apps else []
-    offers_by_id = {o['id']: o for o in offers}
-    profile = candidate_profile_context(user)
-    housing_data = housing.housing_workspace(user, campaign, profile['residence'])
+    apps = user_applications(user, campaign, include_preview=False)
+    housing_request = campaign.housing_requests.filter(candidate=user).only('status').first() if campaign else None
 
     pending = next((a for a in apps if a.get('can_oath')), None)
     pending = pending or next((a for a in apps if a['status'] in ('qualified', 'correction', 'draft')), None)
     pending = pending or next((a for a in apps if a['status'] in ('confirmed', 'submitted', 'verified')), None)
+    pending = pending or next((a for a in apps if a['needs_next_steps']), None)
 
-    need_profile = not (profile['complete'] and profile['photo']) and not (pending and pending['status'] == 'confirmed')
+    need_profile = not (pending and pending['status'] == 'confirmed') and (
+        not profiles.profile_complete(user) or not ProfilePhoto.objects.filter(user=user).exists()
+    )
     confirmed_ids = {a['offer_id'] for a in apps if a['degree'] in ('I', 'II') and a['status'] == 'confirmed'}
-    starting = next((o for o in offers if o['id'] in confirmed_ids and o.get('launch_ready')), None)
+    confirmed_offers = catalog_offers(campaign, offer_ids=confirmed_ids) if confirmed_ids else []
+    starting = next((o for o in confirmed_offers if o.get('launch_ready')), None)
 
     next_deadline = None
-    if campaign and not housing_data['published']:
+    if campaign and not campaign.closed:
         now = campaign.now()
         ends = sorted(r.application_end for r in campaign.rounds.all() if r.application_end > now)
         if ends:
@@ -61,7 +66,8 @@ def dashboard_view(request):
         'starting': starting,
         'starting_plan_url': dept_plans.get(starting['faculty']) if starting else None,
         'next_deadline': next_deadline,
-        'housing': housing_data,
+        'housing_published': bool(campaign and campaign.closed),
+        'housing_request': housing_request,
         'slides': editorial.get_slides(),
         'brand_colors': BRAND_COLORS,
         'links': {
@@ -73,7 +79,6 @@ def dashboard_view(request):
             'campus_map': camp_links['campus_map'], 'library': ed_links['library_url'],
         },
         'apps_count': len(apps),
-        'offers_by_id': offers_by_id,
     })
 
 
@@ -84,6 +89,7 @@ def profile_view(request):
     campaign = selected_campaign(request)
     error = ''
     postal_suggestion = ''
+    bound = None
     if request.method == 'POST':
         op = request.POST.get('op', 'save')
         try:
@@ -100,6 +106,15 @@ def profile_view(request):
                 return redirect_with_flash('/profil', 'Uzupełniono demonstracyjne dane osobowe i adres.', 'success', request)
 
             address_payload = {k: request.POST.get(k, '').strip() for k in profiles.ADDRESS_FIELDS}
+            fields = ('first_name', 'last_name', 'phone', 'portfolio_url', 'notification_email', 'diploma', 'average')
+            exams = [
+                {'level': lvl.strip(), 'subject': subj.strip(), 'value': val.strip().replace(',', '.')}
+                for lvl, subj, val in zip(
+                    request.POST.getlist('exam_level'), request.POST.getlist('exam_subject'), request.POST.getlist('exam_value'),
+                ) if any(value.strip() for value in (lvl, subj, val))
+            ]
+            bound = {key: request.POST.get(key, '').strip() for key in fields}
+            bound.update(address=address_payload, exams=exams)
             address_vals = profiles.address_values(address_payload)
             existing_res = Residence.objects.filter(user=user).first()
             address_needs_geocode = (
@@ -126,16 +141,6 @@ def profile_view(request):
                     geocode_soft_error = True
 
             if not postal_suggestion:
-                levels = request.POST.getlist('exam_level')
-                subjects = request.POST.getlist('exam_subject')
-                values = request.POST.getlist('exam_value')
-                exams = []
-                for lvl, subj, val in zip(levels, subjects, values):
-                    lvl, subj, val = lvl.strip(), subj.strip(), val.strip().replace(',', '.')
-                    if not lvl and not subj and not val:
-                        continue
-                    exams.append({'level': lvl, 'subject': subj, 'value': val})
-
                 first = request.POST.get('first_name', '').strip()
                 last = request.POST.get('last_name', '').strip()
                 if not first or not last or max(len(first), len(last)) > 100:
@@ -205,6 +210,11 @@ def profile_view(request):
             error = error_text(exc)
 
     prof = candidate_profile_context(user)
+    prof.update(first_name=user.first_name, last_name=user.last_name)
+    if bound is not None:
+        if bound['address'] != prof['address']:
+            prof.update(located=False, distance=None)
+        prof.update(bound)
     exams_json = [{'level': e['level'], 'subject': e['subject'], 'value': str(e['value'])} for e in prof['exams']]
     return render(request, 'web/candidate/profile.html', {
         'active_nav': 'profile',
@@ -303,7 +313,7 @@ def application_detail_view(request, app_id):
                     labels = {
                         'confirm': 'Potwierdzono przyjęcie na studia.',
                         'withdraw': 'Zgłoszenie zostało wycofane.',
-                        'continue': 'Zgłoszenie przeniesiono do kolejnej tury.',
+                        'continue': 'Szkic jest gotowy w nowej turze. Sprawdź aktualne dane z profilu i złóż zgłoszenie.',
                     }
                     msg = labels[op]
                 elif op == 'oath':
@@ -315,11 +325,22 @@ def application_detail_view(request, app_id):
         except Exception as exc:
             return redirect_with_flash(f'/zgloszenia/{app_id}', error_text(exc), 'error', request)
 
-    app_data = single_application(user, app_id)
     offer = catalog_offers(app_obj.offer.campaign, offer_ids=[app_obj.offer_id])[0]
-    prof = candidate_profile_context(user)
+    editable = app_obj.status in ('draft', 'correction') and offer['open']
+    app_data = single_application(user, app_id, include_preview=not editable)
+    preview_error = ''
+    if editable:
+        try:
+            current_input = services.input_snapshot(app_obj)
+            app_data['preview'] = services.calculate(app_obj, profile_input=current_input).explanation
+            app_data['input'] = current_input
+        except (ValidationError, RuleError) as exc:
+            preview_error = error_text(exc)
+    next_round = services.next_application_round(app_obj)
+    can_continue = bool(next_round and offer['open'] and offer['round'] == next_round.number)
+    profile_docs = {doc.kind: doc for doc in profiles.latest_documents(user)}
 
-    editable = app_data['status'] in ('draft', 'correction') and offer['open']
+    has_portfolio_field = offer['portfolio_required'] or offer['portfolio_bonus']
     latest = {}
     for d in app_data['documents']:
         if d['kind'] not in latest:
@@ -332,21 +353,21 @@ def application_detail_view(request, app_id):
         ('education', 'Świadectwo maturalne' if app_data['degree'] == 'I' else 'Dyplom studiów', True),
         ('fee', f"Potwierdzenie przelewu ({app_data['fee']} zł)", True),
     ]
-    if offer['portfolio_required'] or offer['portfolio_bonus']:
+    if has_portfolio_field:
         required_rows.append(('portfolio', 'Portfolio' if offer['portfolio_required'] else 'Portfolio (opcjonalne)', offer['portfolio_required']))
-    if app_data['bonus_claimed'] or 'bonus' in latest or 'bonus' in prof['docs_by_kind']:
+    if app_data['bonus_claimed'] or 'bonus' in latest or 'bonus' in profile_docs:
         required_rows.append(('bonus', 'Olimpiada lub inne osiągnięcie', False))
 
     doc_rows = []
     for kind, title, is_required in required_rows:
         attached = latest.get(kind)
         if editable and kind != 'fee':
-            source = prof['docs_by_kind'].get(profile_sources[kind])
-            if source and (not attached or attached.get('profile_source_id') != source['id']):
+            source = profile_docs.get(profile_sources[kind])
+            if source and (not attached or attached.get('profile_source_id') != source.pk):
                 attached = {
-                    'id': source['id'], 'kind': kind, 'name': source['name'],
-                    'revision': source['version'], 'from_profile': True,
-                    'view_url': f"/pliki/profil/{source['id']}",
+                    'id': source.pk, 'kind': kind, 'name': source.original_name,
+                    'revision': source.version, 'from_profile': True,
+                    'view_url': f'/pliki/profil/{source.pk}',
                 }
         if attached and 'view_url' not in attached:
             attached = dict(attached, view_url=f"/pliki/dokument/{attached['id']}")
@@ -369,10 +390,20 @@ def application_detail_view(request, app_id):
         'app': app_data,
         'offer': offer,
         'editable': editable,
-        'can_continue': bool(app_data['status'] in ('waitlist', 'rejected', 'expired', 'withdrawn') and not app_data['campaign_closed'] and offer['open']),
-        'can_withdraw': bool(app_data['status'] not in ('withdrawn', 'canceled') and not app_data['sworn_at'] and not app_data['campaign_closed']),
+        'preview_error': preview_error,
+        'has_portfolio_field': has_portfolio_field,
+        'can_save_draft': editable and (app_data['degree'] == 'I' or has_portfolio_field),
+        'can_confirm': (app_obj.status == 'qualified' and offer['state'] == 'open'
+                        and not app_data['campaign_closed'] and app_obj.offer.campaign.now() < app_obj.round.end),
+        'can_continue': can_continue,
+        'next_round': next_round,
+        'next_round_start': fmt_dt(next_round.start) if next_round else '',
+        'next_round_end': fmt_dt(next_round.application_end) if can_continue else '',
+        'can_withdraw': (app_obj.status not in ('withdrawn', 'canceled', 'rejected', 'expired')
+                         and not app_data['sworn_at'] and not app_data['campaign_closed']),
         'doc_rows': doc_rows,
         'history_rows': history_rows,
+        'alternatives': related_offers(app_obj.offer, user) if app_obj.status != 'confirmed' and not app_obj.sworn_at else [],
         'oath_text': OATH_TEXT,
         'onboarding_links': {
             'plan': dept_plans.get(offer['faculty']) or ed_links['schedules'],
@@ -432,10 +463,16 @@ def notifications_view(request):
     """Lista powiadomień kandydata z bezpiecznym linkowaniem zaufanych adresów PK i oznaczaniem jako przeczytane."""
     user = request.web_user
     if request.method == 'POST':
+        ident = request.POST.get('notification_id', '')
+        if not (ident.isascii() and ident.isdigit() and len(ident) < 19):
+            return redirect('web-candidate-notifications')
+        notice = get_object_or_404(user.notifications, pk=int(ident))
         with transaction.atomic():
-            user.notifications.update(read=True)
-            services.audit(user, 'notifications.read', user.id)
-        return redirect_with_flash('/powiadomienia', 'Oznaczono wszystkie powiadomienia jako przeczytane.', 'info', request)
+            if user.notifications.filter(pk=notice.pk, read=False).update(read=True):
+                services.audit(user, 'notification.read', notice.pk)
+        raw_page = request.POST.get('page', '')
+        query = f'?page={raw_page}' if raw_page.isascii() and raw_page.isdigit() and len(raw_page) < 10 else ''
+        return redirect(f'/powiadomienia{query}#powiadomienie-{notice.pk}')
 
     ed_links = editorial.get_links()
     from admissions import campus as campus_defaults
@@ -449,8 +486,10 @@ def notifications_view(request):
         ed_links['housing_fees']: 'Cennik akademików', ed_links['schedules']: 'Informacje dla studentów',
         **{url: 'Plan zajęć wydziału' for url in ed_links['department_plans'].values()},
     }
+    records = user.notifications.select_related('target_application__offer').order_by('-created_at', '-id')
+    page = Paginator(records, 25).get_page(request.GET.get('page'))
     items = []
-    for n in user.notifications.order_by('-created_at')[:100]:
+    for n in page:
         text = n.message
         if n.title == WELCOME_NOTIFICATION and WELCOME_OATH_INSTRUCTION not in text:
             text += f' {WELCOME_OATH_INSTRUCTION}'
@@ -461,11 +500,11 @@ def notifications_view(request):
             )
         else:
             rendered = escape(text)
-        items.append({
-            'title': n.title, 'html': rendered, 'read': n.read,
-            'created_fmt': fmt_dt(n.created_at),
-        })
+        href, label = notice_link(n, user)
+        items.append({'id': n.pk, 'title': n.title, 'html': rendered, 'read': n.read,
+                      'created_fmt': fmt_dt(n.created_at), 'href': href, 'label': label})
     return render(request, 'web/candidate/notifications.html', {
         'active_nav': 'notifications',
         'notifications': items,
+        'notices_page': page,
     })

@@ -75,7 +75,6 @@ def build_content_admin_tab(host, parent_layout=None):
     for idx, (icon_key, title_txt, desc_txt, btn_txt, handler) in enumerate(shortcuts):
         tile = QFrame()
         tile.setObjectName('cmsShortcut')
-        tile.setStyleSheet('QFrame#cmsShortcut { background:#F8FAFD; border:1px solid #E1EAF4; border-radius:11px; }')
         tl = box(tile, margins=12, spacing=6)
         hdr = box(horizontal=True, spacing=8)
         ic = label('')
@@ -140,7 +139,6 @@ def build_content_admin_tab(host, parent_layout=None):
     for idx, sl in enumerate(slides):
         tile = QFrame()
         tile.setObjectName('slideTile')
-        tile.setStyleSheet('QFrame#slideTile { background:white; border:1px solid #DCE6F2; border-radius:11px; }')
         tl = box(tile, margins=10, spacing=7)
         img_ref = sl.get('image') or sl.get('path') or 'kampus-pk.jpg'
         prev = ImagePreviewBox(None, 124)

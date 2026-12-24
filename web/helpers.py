@@ -15,7 +15,7 @@ from admissions.domain import RuleError
 from admissions.models import (
     AcademicAverage, AllowedProfession, AllowedSubject, Application, Campaign,
     CandidateContact, CandidateIdentity, Diploma, Document, Faculty, Offer,
-    ProfileDocument, ProfilePhoto, Publication, RankingEntry, Residence,
+    ProfileDocument, ProfilePhoto, Publication, Residence,
 )
 from portable import config as portable_config
 
@@ -163,16 +163,11 @@ def _decorate_application(app, photo, has_pesel, *, include_preview=True):
     return item
 
 
-def user_applications(user, campaign, *, app_ids=None, status='', mode='', q='', include_preview=True):
-    """Pobiera i filtruje zgłoszenia z danej edycji (dla kandydata z ograniczeniem do własnych wniosków)."""
+def filtered_applications(user, campaign, *, app_ids=None, status='', mode='', q=''):
+    apps = Application.objects.order_by('-created_at', '-id')
     if not campaign or not user:
-        return []
-    latest_rankings = (RankingEntry.objects.select_related('publication__round')
-                       .order_by('application_id', '-publication__published_at', '-id').distinct('application_id'))
-    apps = (Application.objects.filter(offer__campaign=campaign)
-            .select_related('candidate', 'offer__program__faculty', 'offer__campaign', 'offer__stats', 'round', 'oath_photo')
-            .prefetch_related(Prefetch('documents', Document.objects.order_by('kind', '-revision')),
-                              Prefetch('ranking_entries', latest_rankings, to_attr='latest_rankings')))
+        return apps.none()
+    apps = apps.filter(offer__campaign=campaign)
     if user.role == 'candidate':
         apps = apps.filter(candidate=user)
     else:
@@ -191,7 +186,16 @@ def user_applications(user, campaign, *, app_ids=None, status='', mode='', q='',
                 | Q(candidate__email__icontains=token)
                 | Q(offer__program__name__icontains=token)
             )
-    apps = list(apps.order_by('-created_at', '-id'))
+    return apps
+
+
+def user_applications(user, campaign, *, app_ids=None, status='', mode='', q='', include_preview=True):
+    """Pobiera pełne dane zgłoszeń z danej edycji (dla kandydata wyłącznie własne)."""
+    latest_rankings = api_views.current_round_rankings()
+    apps = list(filtered_applications(user, campaign, app_ids=app_ids, status=status, mode=mode, q=q)
+                .select_related('candidate', 'offer__program__faculty', 'offer__campaign', 'offer__stats', 'round', 'oath_photo')
+                .prefetch_related(Prefetch('documents', Document.objects.order_by('kind', '-revision')),
+                                  Prefetch('ranking_entries', latest_rankings, to_attr='latest_rankings')))
     if not apps:
         return []
     photo_users = {app.candidate_id for app in apps}
@@ -204,12 +208,11 @@ def user_applications(user, campaign, *, app_ids=None, status='', mode='', q='',
     ]
 
 
-def single_application(user, app_id):
+def single_application(user, app_id, *, include_preview=True):
     """Wczytuje i formatuje pojedyncze zgłoszenie bez skanowania całej edycji, z zachowaniem izolacji kandydata."""
     if not user:
         return None
-    latest_rankings = (RankingEntry.objects.select_related('publication__round')
-                       .order_by('application_id', '-publication__published_at', '-id').distinct('application_id'))
+    latest_rankings = api_views.current_round_rankings()
     qs = (Application.objects.filter(pk=app_id)
           .select_related('candidate', 'offer__program__faculty', 'offer__campaign', 'offer__stats', 'round', 'oath_photo')
           .prefetch_related(Prefetch('documents', Document.objects.order_by('kind', '-revision')),
@@ -221,7 +224,7 @@ def single_application(user, app_id):
         return None
     photo = services.current_photo(app.candidate_id)
     has_pesel = CandidateIdentity.objects.filter(user_id=app.candidate_id).exists()
-    return _decorate_application(app, photo, has_pesel, include_preview=True)
+    return _decorate_application(app, photo, has_pesel, include_preview=include_preview)
 
 
 def commission_dashboard_insights(campaign, offers):
@@ -337,6 +340,7 @@ def nav_sections_for_role(role, unread=0):
                 ('profile', 'Mój profil', '/profil', 0),
                 ('housing', 'Akademiki', '/akademiki', 0),
                 ('notifications', 'Powiadomienia', '/powiadomienia', unread),
+                ('faq', 'FAQ i kontakt', '/faq', 0),
             ]),
             ('Poznaj uczelnię', [
                 ('discover', 'Odkryj PK', '/odkryj', 0),
@@ -352,6 +356,7 @@ def nav_sections_for_role(role, unread=0):
                 ('commission_review', 'Weryfikacja zgłoszeń', '/komisja/weryfikacja', 0),
                 ('commission_offers', 'Kierunki i listy', '/komisja/kierunki', 0),
                 ('commission_ranking', 'Ranking na żywo', '/komisja/ranking', 0),
+                ('commission_support', 'Rozmowy z kandydatami', '/komisja/rozmowy', 0),
                 ('timeline', 'Harmonogram', '/harmonogram', 0),
                 ('thresholds', 'Progi rekrutacyjne', '/progi', 0),
                 ('commission_housing', 'Akademiki', '/komisja/akademiki', 0),
@@ -364,6 +369,7 @@ def nav_sections_for_role(role, unread=0):
             ('catalog', 'Kierunki studiów', '/kierunki', 0),
             ('timeline', 'Harmonogram', '/harmonogram', 0),
             ('thresholds', 'Progi rekrutacyjne', '/progi', 0),
+            ('faq', 'FAQ i kontakt', '/faq', 0),
             ('campus', 'Życie na PK', '/zycie-na-pk', 0),
             ('lecturers', 'Poznaj wykładowców', '/wykladowcy', 0),
             ('krakow', 'Poznaj Kraków', '/krakow', 0),

@@ -6,25 +6,38 @@
     <h1 class="page-title">Powiadomienia</h1>
     <p class="page-desc">Decyzje komisji, opublikowane wyniki, statusy kierunków i przypomnienia dotyczące Twoich zgłoszeń.</p>
   </div>
-  {% if notifications %}
-    <form method="post" action="/powiadomienia">
-      {% csrf_token %}
-      <button type="submit" class="btn btn-secondary btn-sm">Oznacz wszystkie jako przeczytane</button>
-    </form>
-  {% endif %}
 </div>
 
 {% for n in notifications %}
-  <div class="card card-tight"{% if not n.read %} style="border-left:4px solid var(--pk-royal); background:#FAFDFE;"{% endif %}>
-    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px;">
-      <strong style="font-size:15.5px; color:var(--pk-navy);">{% if not n.read %}• {% endif %}{{ n.title }}</strong>
+  <article id="powiadomienie-{{ n.id }}" class="card card-tight notice{% if not n.read %} notice-unread{% endif %}">
+    <header>
+      <h2 class="card-title">{{ n.title }}</h2>
       <span class="field-hint">{{ n.created_fmt }}</span>
-    </div>
-    <p style="margin:0; font-size:13.5px; color:var(--pk-muted);">{{ n.html|safe }}</p>
-  </div>
+    </header>
+    <p>{{ n.html|safe }}</p>
+    {% if n.href or not n.read %}
+      <div class="btn-row">
+        {% if n.href %}<a class="btn btn-sm" href="{{ n.href }}">{{ n.label }} →</a>{% endif %}
+        {% if not n.read %}
+          <form method="post" action="/powiadomienia">
+            {% csrf_token %}
+            <input type="hidden" name="notification_id" value="{{ n.id }}">
+            <input type="hidden" name="page" value="{{ notices_page.number }}">
+            <button type="submit" class="btn btn-secondary btn-sm">Oznacz jako przeczytane</button>
+          </form>
+        {% endif %}
+      </div>
+    {% endif %}
+  </article>
 {% empty %}
   <div class="card">
-    <p class="card-subtitle" style="margin:0;">Nie masz nowych powiadomień.</p>
+    <p class="card-subtitle" style="margin:0;">Nie masz jeszcze powiadomień.</p>
   </div>
 {% endfor %}
+{% if notices_page.has_other_pages %}
+  <nav class="btn-row" aria-label="Strony powiadomień">
+    {% if notices_page.has_previous %}<a class="btn btn-secondary btn-sm" href="?page={{ notices_page.previous_page_number }}">← Nowsze</a>{% endif %}
+    {% if notices_page.has_next %}<a class="btn btn-secondary btn-sm" href="?page={{ notices_page.next_page_number }}">Starsze →</a>{% endif %}
+  </nav>
+{% endif %}
 {% endblock %}

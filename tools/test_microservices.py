@@ -12,6 +12,7 @@ na efemerycznych portach loopback. Weryfikują:
 """
 import base64
 from datetime import datetime, timezone
+import gzip
 from http import HTTPStatus
 import importlib.util
 import json
@@ -29,6 +30,7 @@ from waitress import create_server
 
 ROOT = Path(__file__).resolve().parents[1]
 MS_ROOT = ROOT / 'microservices'
+SAMPLE_CSS = b'body { color: #1d2d46; }\n' * 12
 
 
 def _load_module(name, path, extra_sys_path=None):
@@ -88,6 +90,17 @@ class StubAdmissionsCoreApp:
             return self._json(start_response, 200, {
                 'ready': True, 'service': 'pk-admissions-core', 'version': '1.0', 'tenant_id': 'pk', 'kafka_enabled': True,
             })
+        if path == '/static/test.css':
+            body = SAMPLE_CSS
+            headers = [('Content-Type', 'text/css'), ('Vary', 'Accept-Encoding'), ('ETag', 'W/"css-test"')]
+            if environ.get('HTTP_IF_NONE_MATCH') == 'W/"css-test"':
+                start_response('304 Not Modified', headers)
+                return []
+            if environ.get('HTTP_ACCEPT_ENCODING') == 'gzip':
+                body = gzip.compress(body)
+                headers.append(('Content-Encoding', 'gzip'))
+            start_response('200 OK', headers + [('Content-Length', str(len(body)))])
+            return [body]
         if path == '/api/editorial':
             return self._json(start_response, 200, {
                 'discover': {
@@ -114,9 +127,16 @@ class StubAdmissionsCoreApp:
                 'tuition_per_semester': None, 'open': True, 'image_url': '/assets/pracownia-komputerowa.jpg',
                 'story': {'lead': 'Zbuduj system mikroserwisowy.', 'project': 'Klaster Kafka', 'career': 'Inżynier oprogramowania'},
             }])
+        if path == '/api/catalog/42/related':
+            return self._json(start_response, 200, [{
+                'id': 43, 'name': 'Informatyka stosowana', 'faculty': 'WIMiF', 'mode_label': 'Stacjonarne',
+                'color': '#5E4B8B', 'reason': 'Wspólne kwalifikacje zawodowe', 'shared': ['technik informatyk'],
+                'registration': 'Zapisy do 16.06.2027, 10:00',
+            }])
         if path == '/api/thresholds':
             return self._json(start_response, 200, [{
-                'name': 'Informatyka', 'faculty': 'WIiM', 'degree_label': 'I stopień', 'mode_label': 'Stacjonarne', 'rounds': ['780 pkt'],
+                'name': 'Informatyka', 'faculty': 'WIiM', 'degree': 'I', 'mode_label': 'Stacjonarne',
+                'values': [{'round': 1, 'label': '780 pkt', 'version': 1, 'historical_cutoff': '780.00'}],
             }])
         if path == '/api/lecturers':
             return self._json(start_response, 200, {
@@ -157,9 +177,14 @@ class StubAdmissionsCoreApp:
             length = int(environ.get('CONTENT_LENGTH') or 0)
             payload = json.loads(environ['wsgi.input'].read(length).decode('utf-8'))
             if payload.get('action') == 'create_application':
-                self.created_apps.append({'id': 7, 'name': 'Informatyka', 'degree': 'I', 'mode': 'Stacjonarne', 'status_label': 'Szkic'})
+                self.created_apps.append({'id': 7, 'offer_id': 42, 'name': 'Informatyka', 'degree': 'I',
+                                          'mode': 'Stacjonarne', 'status_label': 'Szkic'})
+                return self._json(start_response, 200, {'id': 7})
             return self._json(start_response, 200, {'ok': True})
-        if path in ('/rejestracja', '/harmonogram', '/profil', '/zgloszenia', '/zgloszenia/7', '/akademiki', '/powiadomienia', '/komisja/pulpit'):
+        if path in (
+            '/rejestracja', '/harmonogram', '/profil', '/zgloszenia', '/zgloszenia/7', '/akademiki', '/powiadomienia',
+            '/faq', '/faq/wiadomosci', '/komisja/pulpit', '/komisja/rozmowy',
+        ):
             has_cookie = 'pk_session=' in environ.get('HTTP_COOKIE', '')
             return self._html(start_response, 200, f'<h1>Strangler Core Route: {path} (session={has_cookie})</h1>')
         return self._json(start_response, 404, {'detail': 'Not found'})
@@ -273,6 +298,12 @@ class MicroservicesIntegrationTests(unittest.TestCase):
         self.assertIn('Anna Kowalska', ok_login.text)
         self.assertIn('04.06.2027, 10:00', ok_login.text)
         self.assertIn('Strumień zdarzeń Apache Kafka', ok_login.text)
+        offers = sess.get(f'{self.gw_url}/kierunki/42', timeout=5)
+        self.assertIn('href="#pokrewne-kierunki"', offers.text)
+        self.assertIn('technik informatyk', offers.text)
+        created = sess.post(f'{self.gw_url}/zgloszenia/utworz/42', data={'csrf': csrf}, timeout=5)
+        self.assertTrue(created.url.endswith('/zgloszenia/7'))
+        self.assertEqual(created.headers.get('X-Upstream-Service'), 'pk-admissions-core')
 
         # Współdzielone ciasteczko pk_session działa spójnie także na trasach rdzenia Strangler-Fig.
         prof = sess.get(f'{self.gw_url}/profil', timeout=5)
@@ -291,6 +322,23 @@ class MicroservicesIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(comm_login.status_code, 200)
         self.assertIn('Strangler Core Route: /komisja/pulpit (session=True)', comm_login.text)
+
+    def test_gateway_preserves_compressed_stylesheets_and_etags(self):
+        url = f'{self.gw_url}/static/test.css'
+        with requests.get(url, headers={'Accept-Encoding': 'gzip'}, stream=True, timeout=5) as response:
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.headers['Content-Encoding'], 'gzip')
+            encoded = response.raw.read(decode_content=False)
+            self.assertEqual(gzip.decompress(encoded), SAMPLE_CSS)
+            self.assertEqual(int(response.headers['Content-Length']), len(encoded))
+            etag = response.headers['ETag']
+        plain = requests.get(url, headers={'Accept-Encoding': 'identity'}, timeout=5)
+        self.assertNotIn('Content-Encoding', plain.headers)
+        self.assertEqual(plain.content, SAMPLE_CSS)
+        cached = requests.get(url, headers={'Accept-Encoding': 'gzip', 'If-None-Match': etag}, timeout=5)
+        self.assertEqual(cached.status_code, 304)
+        self.assertIn('Accept-Encoding', cached.headers['Vary'])
+        self.assertEqual(cached.content, b'')
 
     def test_04_kafka_consumer_idempotency_dlq_and_zero_trust_auth(self):
         # 1. Publiczna brama bezwarunkowo blokuje /events/ingest, nawet jeśli klient poda sekretny token.
@@ -425,7 +473,10 @@ class MicroservicesIntegrationTests(unittest.TestCase):
 
     def test_07_strangler_fig_routing_and_packaging_integrity(self):
         # Trasy Strangler-Fig kierowane są do pk-admissions-core, a zmigrowany portal do pk-web-client.
-        for core_path in ('/rejestracja', '/harmonogram', '/profil', '/zgloszenia', '/zgloszenia/7', '/akademiki', '/powiadomienia', '/komisja/pulpit'):
+        for core_path in (
+            '/rejestracja', '/harmonogram', '/profil', '/zgloszenia', '/zgloszenia/7', '/akademiki', '/powiadomienia',
+            '/faq', '/faq/wiadomosci', '/komisja/pulpit', '/komisja/rozmowy',
+        ):
             r = requests.get(f'{self.gw_url}{core_path}', timeout=5)
             self.assertEqual(r.status_code, 200, f'Strangler route {core_path} failed')
             self.assertEqual(r.headers.get('X-Upstream-Service'), 'pk-admissions-core')

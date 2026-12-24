@@ -3,11 +3,12 @@ from functools import lru_cache
 import json
 from math import cos, radians
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QUrl, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QDesktopServices
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import QWidget
 
 from .overview_map import MAPS, OverviewView, basemap_image, draw_place_names
+from .theme import theme_value
 from .widgets import MUTED, NAVY, label
 
 ESTATE_CENTER = (50.08565, 19.99696)
@@ -38,20 +39,32 @@ class CampusMap(QWidget):
         self.active = ''
         self.markers = {}
         self._estate_cache = None
+        self._credit = None
         self.setMinimumHeight(348 if overview else 322)
         self.setAccessibleName('Mapa Krakowa i promień przydziału' if overview else 'Mapa domów studenckich w Czyżynach')
         if not overview:
             self.setCursor(Qt.CursorShape.PointingHandCursor)
 
     def attribution(self):
-        item = label('', 10, MUTED, wrap=True)
-        item.setTextFormat(Qt.TextFormat.RichText)
-        sources = '<a style="color:#53667E;" href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> · ODbL'
+        self._credit = label('', 10, MUTED, wrap=True)
+        self._credit.setTextFormat(Qt.TextFormat.RichText)
+        self._credit.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+        self._credit.setOpenExternalLinks(True)
+        self._update_attribution()
+        return self._credit
+
+    def _update_attribution(self):
+        link_color = theme_value(NAVY, '#A8D4FF')
+        sources = (f'<a style="color:{link_color}" href="https://www.openstreetmap.org/copyright">'
+                   '© OpenStreetMap contributors</a> · ODbL')
         if self.overview:
-            sources += ' · <a style="color:#53667E;" href="https://www.naturalearthdata.com/">Natural Earth</a>'
-        item.setText(sources)
-        item.linkActivated.connect(lambda url: QDesktopServices.openUrl(QUrl(url)))
-        return item
+            sources += f' · <a style="color:{link_color}" href="https://www.naturalearthdata.com/">Natural Earth</a>'
+        self._credit.setText(sources)
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.PaletteChange and self._credit is not None:
+            self._update_attribution()
 
     def highlight(self, code):
         self.active = code

@@ -3,6 +3,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QWidget
 
+from .theme import dark_text, dark_tint, theme_value
 from .visuals import tint
 
 FACULTY_MARKS = {
@@ -23,6 +24,8 @@ class ProgrammeMark(QWidget):
         self.mark = PROGRAMME_MARKS.get(offer['name'], FACULTY_MARKS.get(offer['faculty'], 'geometry'))
         self.accent = QColor(offer['color'])
         self.background = QColor(tint(offer['color']))
+        self.dark_background = QColor(dark_tint(offer['color']))
+        self.dark_accent = QColor(dark_text(offer['color']))
         width, height = (54, 40) if compact else (94, 70)
         self.setFixedSize(width, height)
 
@@ -30,12 +33,13 @@ class ProgrammeMark(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(self.background)
+        painter.setBrush(theme_value(self.background, self.dark_background))
         painter.drawRoundedRect(QRectF(self.rect()).adjusted(0, 0, -1, -1), 13, 13)
         painter.scale(self.width() / 94, self.height() / 70)
         painter.translate(24, 12)
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.setPen(QPen(self.accent.darker(123), 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        painter.setPen(QPen(theme_value(self.accent.darker(123), self.dark_accent), 2.2,
+                            Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
 
         def line(*points):
             painter.drawPolyline(QPolygonF([QPointF(x, y) for x, y in points]))

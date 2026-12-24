@@ -10,7 +10,6 @@ def checked_list(values, existing):
     choices = QListWidget()
     choices.setMinimumHeight(145)
     choices.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-    choices.setStyleSheet('QListWidget { background:white; border:1px solid #CCD7E5; border-radius:7px; } QListWidget::item { padding:5px; }')
     for value in values:
         row = QListWidgetItem(value, choices)
         row.setFlags(row.flags() | Qt.ItemFlag.ItemIsUserCheckable)

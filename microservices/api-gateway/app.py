@@ -21,6 +21,7 @@ from urllib.parse import parse_qsl, urlencode
 from uuid import uuid4
 
 import requests
+from urllib3.exceptions import HTTPError as UpstreamHTTPError
 
 VERSION = (Path(__file__).resolve().parent / 'VERSION').read_text(encoding='utf-8').strip()
 MAX_BODY_BYTES = 16 * 1024 * 1024
@@ -32,11 +33,11 @@ HOP_BY_HOP = frozenset({
 # Reguły routingu Strangler Fig: ścieżki kierowane do jądra domenowego (pk-admissions-core) vs klienta webowego.
 STRANGLER_CORE_EXACT = frozenset({
     '/rejestracja', '/odzyskiwanie', '/harmonogram', '/profil', '/zgloszenia',
-    '/akademiki', '/powiadomienia', '/bezpieczenstwo', '/sync', '/edycja',
+    '/akademiki', '/powiadomienia', '/bezpieczenstwo', '/wyglad', '/sync', '/edycja', '/faq',
 })
 STRANGLER_CORE_PREFIXES = (
     '/api/', '/assets/', '/static/',
-    '/profil/', '/komisja/', '/pliki/',
+    '/profil/', '/komisja/', '/pliki/', '/faq/',
 )
 CLIENT_CREATE_APP_RE = re.compile(r'^/zgloszenia/utworz/\d+$')
 CORE_APP_DETAIL_RE = re.compile(r'^/zgloszenia/\d+(?:/legitymacja)?$')
@@ -316,6 +317,7 @@ class GatewayApp:
                     fwd_headers[hname] = value
         if environ.get('CONTENT_TYPE'):
             fwd_headers['Content-Type'] = environ['CONTENT_TYPE']
+        fwd_headers.setdefault('Accept-Encoding', 'identity')
         fwd_headers['X-Request-ID'] = request_id
         fwd_headers['X-Forwarded-For'] = ip
         fwd_headers['X-Forwarded-Proto'] = environ.get('HTTP_X_FORWARDED_PROTO') or environ.get('wsgi.url_scheme', 'http')
@@ -327,15 +329,23 @@ class GatewayApp:
             fwd_headers['X-Internal-Token'] = self.internal_event_token
 
         try:
-            upstream = self.session.request(
+            with self.session.request(
                 method=method,
                 url=target_url,
                 headers=fwd_headers,
                 data=body if method in ('POST', 'PUT', 'PATCH', 'DELETE') else None,
                 timeout=self.timeout,
                 allow_redirects=False,
-            )
-        except requests.RequestException as exc:
+                stream=True,
+            ) as upstream:
+                if upstream.is_redirect:
+                    # Requests buforuje treść przy przygotowywaniu następnego żądania przekierowania.
+                    content = upstream.content
+                    upstream.headers.pop('Content-Encoding', None)
+                else:
+                    # Treść kompresowana i nagłówek Content-Encoding przechodzą razem do przeglądarki.
+                    content = upstream.raw.read(decode_content=False)
+        except (requests.RequestException, UpstreamHTTPError) as exc:
             elapsed = (time.perf_counter() - started) * 1000.0
             self.metrics.record(route_name, 502, elapsed)
             return self._json_response(
@@ -368,7 +378,6 @@ class GatewayApp:
             out_headers.append((k, v))
             seen_lower.add(kl)
 
-        content = upstream.content
         out_headers.append(('Content-Length', str(len(content))))
         out_headers.append(('X-Request-ID', request_id))
         out_headers.append(('X-Gateway-Service', f'pk-api-gateway/{VERSION}'))

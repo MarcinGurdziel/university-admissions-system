@@ -1,5 +1,11 @@
 """Widoki panelu komisji rekrutacyjnej: pulpit, weryfikacja zgłoszeń, operacje zbiorcze, oferty, ranking na żywo i akademiki."""
+from hashlib import sha256
+import json
+from urllib.parse import urlencode
+
+from django.core.paginator import Paginator
 from django.db import transaction
+from django.http import HttpResponse
 from django.shortcuts import redirect, render
 
 from admissions import housing, offers as catalogue, services
@@ -10,8 +16,11 @@ from admissions.policies import BONUS_CATALOG
 from .auth import redirect_with_flash, safe_redirect_target, selected_campaign, web_view
 from .helpers import (
     DEGREES, MODES, catalog_offers, commission_dashboard_insights, error_text,
-    faculty_list, fmt_dt, fmt_km, single_application, user_applications,
+    faculty_list, filtered_applications, fmt_dt, fmt_km, single_application, status_tone, user_applications,
 )
+
+
+REVIEW_PAGE_SIZE = 50
 
 
 STATUS_CHOICES = [
@@ -27,6 +36,10 @@ STATUS_CHOICES = [
     ('withdrawn', 'Wycofane'),
     ('canceled', 'Kierunek nieuruchomiony'),
 ]
+
+
+def _review_filters(query):
+    return {'q': query.get('q', '').strip(), 'status': query.get('status', ''), 'mode': query.get('mode', '')}
 
 
 @web_view(roles=('commission',))
@@ -54,18 +67,35 @@ def dashboard_view(request):
 def review_queue_view(request):
     """Kolejka weryfikacji zgłoszeń z filtrowaniem i częściowym odświeżaniem tabeli przez HTMX."""
     campaign = selected_campaign(request)
-    q = request.GET.get('q', '').strip()
-    status = request.GET.get('status', '')
-    mode = request.GET.get('mode', '')
-    filtered = user_applications(
-        request.web_user, campaign, status=status, mode=mode, q=q, include_preview=False,
+    filters = _review_filters(request.GET)
+    queue = (
+        filtered_applications(request.web_user, campaign, **filters)
+        .select_related('candidate', 'offer__program', 'round')
+        .only('status', 'input_snapshot', 'candidate__first_name', 'candidate__last_name', 'candidate__email',
+              'offer__program__name', 'offer__degree', 'offer__mode', 'round__number')
     )
+    page = Paginator(queue, REVIEW_PAGE_SIZE).get_page(request.GET.get('page'))
     ctx = {
         'active_nav': 'commission_review',
-        'apps': filtered,
+        'apps': [{
+            'id': app.id,
+            'candidate': f"{app.input_snapshot.get('first_name', app.candidate.first_name)} "
+                         f"{app.input_snapshot.get('last_name', app.candidate.last_name)}",
+            'email': app.candidate.email,
+            'name': app.offer.program.name,
+            'degree': app.offer.degree,
+            'mode': app.offer.get_mode_display(),
+            'round': app.round.number,
+            'status': app.status,
+            'status_label': app.get_status_display(),
+            'tone': status_tone(app.status),
+        } for app in page],
+        'page': page,
+        'show_all_pending': page.has_other_pages() and filters['status'] in ('', Application.Status.SUBMITTED),
         'status_choices': STATUS_CHOICES,
         'modes': MODES,
-        'filters': {'q': q, 'status': status, 'mode': mode},
+        'filters': filters,
+        'queue_query': request.GET.urlencode(),
     }
     if request.headers.get('HX-Request') == 'true':
         return render(request, 'web/commission/partials/review_table.html', ctx)
@@ -76,6 +106,10 @@ def review_queue_view(request):
 def application_review_view(request, app_id):
     """Indywidualna weryfikacja zgłoszenia (opłata, zdjęcie, portfolio, punkty dodatkowe) z kontrolą wersji."""
     user = request.web_user
+    queue_query = request.GET.get('queue', '')
+    detail_url = request.path
+    if queue_query:
+        detail_url += '?' + urlencode({'queue': queue_query})
     app_obj = Application.objects.select_related('offer__campaign', 'offer__program__faculty', 'round').filter(pk=app_id).first()
     if not app_obj:
         return render(request, 'web/error.html', {'title': 'Nie znaleziono zgłoszenia', 'message': 'Wskazane zgłoszenie nie istnieje.'}, status=404)
@@ -93,7 +127,7 @@ def application_review_view(request, app_id):
             expected_photo = int(photo_raw) if photo_raw.isdigit() else None
             if op == 'approve_photo':
                 services.approve_photo(user, app_id, True, expected_rev, expected_photo)
-                return redirect_with_flash(f'/komisja/weryfikacja/{app_id}', 'Zaakceptowano zdjęcie kandydata.', 'success', request)
+                return redirect_with_flash(detail_url, 'Zaakceptowano zdjęcie kandydata.', 'success', request)
             elif op in ('verify', 'correct', 'reject'):
                 payment_matches = request.POST.get('payment_matches') == 'on'
                 payment_amount = '' if payment_matches else request.POST.get('payment_amount', '').strip().replace(',', '.')
@@ -114,9 +148,9 @@ def application_review_view(request, app_id):
                     'correct': 'Zgłoszenie zwrócono kandydatowi do uzupełnienia.',
                     'reject': 'Zgłoszenie zostało odrzucone.',
                 }
-                return redirect_with_flash(f'/komisja/weryfikacja/{app_id}', labels[op], 'success', request)
+                return redirect_with_flash(detail_url, labels[op], 'success', request)
         except Exception as exc:
-            return redirect_with_flash(f'/komisja/weryfikacja/{app_id}', error_text(exc), 'error', request)
+            return redirect_with_flash(detail_url, error_text(exc), 'error', request)
 
     app_data = single_application(user, app_id)
     offer = catalog_offers(app_obj.offer.campaign, offer_ids=[app_obj.offer_id])[0]
@@ -136,6 +170,8 @@ def application_review_view(request, app_id):
         'has_pub': has_pub,
         'can_correct': can_correct,
         'bonus_catalog': BONUS_CATALOG,
+        'queue_query': queue_query,
+        'detail_url': detail_url,
     })
 
 
@@ -150,6 +186,18 @@ def batch_view(request):
 
     if operation not in ('verify', 'publish'):
         return redirect_with_flash('/komisja/weryfikacja', 'Nieobsługiwana operacja zbiorcza.', 'error', request)
+
+    all_pending = operation == 'verify' and request.POST.get('selection') == 'all-filtered'
+    if all_pending:
+        filters = _review_filters(request.GET)
+        limit = services.BATCH_OPERATION_LIMIT
+        pending = (filtered_applications(user, campaign, **filters)
+                   .filter(status=Application.Status.SUBMITTED).order_by('id'))
+        ids = list(pending.values_list('id', flat=True)[:limit + 1])
+        if len(ids) > limit:
+            target = '/komisja/weryfikacja?' + urlencode(filters)
+            return redirect_with_flash(target, f'Zawęź filtry do {limit} zgłoszeń lub zaznacz pozycje na bieżącej stronie.',
+                                       'warn', request)
 
     if operation == 'publish' and not ids:
         offers = catalog_offers(campaign)
@@ -188,7 +236,7 @@ def batch_view(request):
     result = None
     error = ''
     committed = False
-    if request.method == 'POST' and (operation == 'publish' or payment_matches):
+    if request.method == 'POST' and not all_pending and (operation == 'publish' or payment_matches):
         is_preview = action_mode != 'commit'
         try:
             target_ids = ids
@@ -426,13 +474,17 @@ def ranking_live_view(request, offer_id):
         row['submitted_fmt'] = fmt_dt(row['submitted_at'])
         row['can_correct'] = bool(preview['published_version'] and offer_obj.degree != 'PG'
                                   and row['status'] in ('qualified', 'waitlist', 'confirmed'))
+    version = sha256(json.dumps(preview, sort_keys=True, default=str).encode()).hexdigest()[:20]
     ctx = {
         'active_nav': 'commission_ranking',
         'offer': offer_obj,
         'preview': preview,
+        'ranking_version': version,
     }
     if request.GET.get('partial') == '1' or request.headers.get('HX-Request') == 'true':
-        return render(request, 'web/commission/partials/ranking_live_table.html', ctx)
+        if request.GET.get('version') == version:
+            return HttpResponse(status=204)
+        return render(request, 'web/commission/partials/ranking_live_panel.html', ctx)
     return render(request, 'web/commission/ranking_live.html', ctx)
 
 

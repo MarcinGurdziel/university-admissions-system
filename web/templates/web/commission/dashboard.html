@@ -7,7 +7,6 @@
     <h1 class="page-title">Pulpit rekrutacji</h1>
     <p class="page-desc">{{ campaign.name }} — przegląd złożonych zgłoszeń, kolejki weryfikacji i popularności kierunków.</p>
   </div>
-  <a class="btn btn-secondary btn-sm" href="/komisja/eksport-csv">{% nav_icon 'applications' 15 %} Eksport przyjętych (CSV) ↓</a>
 </div>
 
 <div class="grid-metrics">
@@ -16,7 +15,7 @@
     <div class="metric-lbl">Kandydaci</div>
   </div>
   <div class="card card-tight" style="margin:0;">
-    <div class="metric-val" style="color:#00679C;">{{ insights.applications }}</div>
+    <div class="metric-val" style="color:var(--pk-info);">{{ insights.applications }}</div>
     <div class="metric-lbl">Złożone zgłoszenia</div>
   </div>
   <div class="card card-tight" style="margin:0;">

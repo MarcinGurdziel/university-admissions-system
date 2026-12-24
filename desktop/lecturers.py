@@ -8,6 +8,7 @@ from admissions.academic_staff import catalog
 from .media import load_editorial_pixmap
 from .photos import draw_cover
 from .programme_marks import ProgrammeMark
+from .theme import DARK_BORDER, DARK_CARD, dark_text, dark_tint, set_themed_style, theme_value
 from .visuals import tint
 from .widgets import NAVY, MUTED, box, button, card, chip, label
 from .discover import website
@@ -122,14 +123,16 @@ class PersonButton(QPushButton):
     def paintEvent(self,event):
         p=QPainter(self); p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         rect=QRectF(self.rect()).adjusted(2,2,-2,-2)
-        p.setBrush(QColor(tint(self.accent,.93) if self.isChecked() else '#FFFFFF'))
-        p.setPen(QPen(QColor(self.accent if self.isChecked() else '#DAE4EF'),2 if self.isChecked() else 1))
+        background = theme_value(tint(self.accent, .93), dark_tint(self.accent)) if self.isChecked() else theme_value('#FFFFFF', DARK_CARD)
+        border = self.accent if self.isChecked() else theme_value('#DAE4EF', DARK_BORDER)
+        p.setBrush(QColor(background))
+        p.setPen(QPen(QColor(border), 2 if self.isChecked() else 1))
         p.drawRoundedRect(rect,16,16)
         size=54+16*self.focus_amount
         draw_person_portrait(p,QRectF((self.width()-size)/2,10+(70-size)/2,size,size),self.person,self.accent,self.client)
-        p.setPen(QColor(NAVY)); p.setFont(QFont('Segoe UI',10,QFont.Weight.DemiBold))
+        p.setPen(QColor(theme_value(NAVY, dark_text(NAVY)))); p.setFont(QFont('Segoe UI',10,QFont.Weight.DemiBold))
         p.drawText(QRectF(7,82,self.width()-14,45),Qt.AlignmentFlag.AlignCenter|Qt.TextFlag.TextWordWrap,self.person['name'])
-        p.setPen(QColor(self.accent).darker(125)); p.setFont(QFont('Segoe UI',9))
+        p.setPen(theme_value(QColor(self.accent).darker(125), QColor(dark_text(self.accent)))); p.setFont(QFont('Segoe UI',9))
         p.drawText(QRectF(8,127,self.width()-16,38),Qt.AlignmentFlag.AlignCenter|Qt.TextFlag.TextWordWrap,self.person['focus'])
         if self.hasFocus():
             p.setPen(QPen(QColor('#DDA52A'),2,Qt.PenStyle.DashLine)); p.setBrush(Qt.BrushStyle.NoBrush)
@@ -184,8 +187,9 @@ class PeopleMap(QWidget):
 
     def paintEvent(self,event):
         p=QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.fillRect(self.rect(),QColor(tint(self.faculty['color'],.97)))
-        p.setPen(QPen(QColor(tint(self.faculty['color'],.75)),1))
+        accent = self.faculty['color']
+        p.fillRect(self.rect(), QColor(theme_value(tint(accent, .97), dark_tint(accent, .12))))
+        p.setPen(QPen(QColor(theme_value(tint(accent, .75), dark_tint(accent, .42))), 1))
         for x in range(14,self.width(),22):
             for y in range(14,self.height(),22):
                 p.drawPoint(x,y)
@@ -210,23 +214,23 @@ class ResearchMap(QWidget):
     def paintEvent(self,event):
         p=QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
         area=QRectF(self.rect()).adjusted(1,1,-1,-1)
-        p.setPen(Qt.PenStyle.NoPen); p.setBrush(QColor(tint(self.accent,.94)))
+        p.setPen(Qt.PenStyle.NoPen); p.setBrush(QColor(theme_value(tint(self.accent, .94), dark_tint(self.accent))))
         p.drawRoundedRect(area,14,14)
         centre=QPointF(area.width()/2,area.height()/2)
         positions=[QPointF(area.width()*.18,area.height()*.26),
                    QPointF(area.width()*.82,area.height()*.26),
                    QPointF(area.width()*.50,area.height()*.84)]
-        p.setPen(QPen(QColor(tint(self.accent,.60)),2))
+        p.setPen(QPen(QColor(theme_value(tint(self.accent, .60), dark_tint(self.accent, .63))), 2))
         for target in positions: p.drawLine(centre,target)
         p.setPen(Qt.PenStyle.NoPen); p.setBrush(QColor(self.accent))
         p.drawEllipse(centre,27,27)
         p.setPen(QColor('white')); p.setFont(QFont('Segoe UI',10,QFont.Weight.Bold))
         p.drawText(QRectF(centre.x()-28,centre.y()-18,56,36),Qt.AlignmentFlag.AlignCenter,'POMYSŁ')
         for word,target in zip(self.person['themes'],positions):
-            p.setPen(Qt.PenStyle.NoPen); p.setBrush(QColor('white'))
+            p.setPen(Qt.PenStyle.NoPen); p.setBrush(QColor(theme_value('white', DARK_CARD)))
             rect=QRectF(target.x()-63,target.y()-20,126,40)
             p.drawRoundedRect(rect,12,12)
-            p.setPen(QColor(self.accent).darker(140)); p.setFont(QFont('Segoe UI',10,QFont.Weight.DemiBold))
+            p.setPen(theme_value(QColor(self.accent).darker(140), QColor(dark_text(self.accent)))); p.setFont(QFont('Segoe UI',10,QFont.Weight.DemiBold))
             p.drawText(rect.adjusted(5,2,-5,-2),Qt.AlignmentFlag.AlignCenter|Qt.TextFlag.TextWordWrap,word)
 
 
@@ -322,12 +326,15 @@ class LecturerExplorer(QWidget):
         faculty=next(f for f in self.data['faculties'] if f['code']==self.faculty)
         for f,item in self.faculty_buttons:
             item.setChecked(f['code']==self.faculty)
-            item.setStyleSheet(
-                f"QPushButton {{ background:{tint(f['color'],.94)}; border:2px solid #DFE7F0; "
-                "border-radius:10px; padding:0; min-height:66px; max-height:66px; }"
-                f"QPushButton:hover, QPushButton:checked {{ border-color:{f['color']}; }}"
+            color = f['color']
+            geometry = "border-radius:10px; padding:0; min-height:66px; max-height:66px; }"
+            states = (
+                f"QPushButton:hover, QPushButton:checked {{ border-color:{color}; }}"
                 "QPushButton:focus { border-color:#DDA52A; }"
             )
+            set_themed_style(item,
+                             f"QPushButton {{ background:{tint(color, .94)}; border:2px solid #DFE7F0;" + geometry + states,
+                             f"QPushButton {{ background:{dark_tint(color)}; border:2px solid {DARK_BORDER};" + geometry + states)
         panel,layout=card(18)
         layout.addWidget(label(faculty['name'],18,NAVY,True,True))
         layout.addWidget(label('Kliknij sylwetkę, aby przybliżyć profil.',12,MUTED,wrap=True))
@@ -337,7 +344,9 @@ class LecturerExplorer(QWidget):
         self.body.addWidget(panel,5,Qt.AlignmentFlag.AlignTop)
         self.detail,self.detail_layout=card(20)
         self.detail.setObjectName('lecturer-detail')
-        self.detail.setStyleSheet('QFrame#lecturer-detail { background:white; border:1px solid #DFE7F0; border-top:5px solid '+faculty['color']+'; border-radius:14px; }')
+        outline = f"border-top:5px solid {faculty['color']}; border-radius:14px;"
+        set_themed_style(self.detail, f"QFrame#lecturer-detail {{ background:white; border:1px solid #DFE7F0; {outline} }}",
+                         f"QFrame#lecturer-detail {{ background:{DARK_CARD}; border:1px solid {DARK_BORDER}; {outline} }}")
         self.body.addWidget(self.detail,6,Qt.AlignmentFlag.AlignTop)
         self.show_person(False)
 
@@ -403,7 +412,8 @@ class LecturerExplorer(QWidget):
             layout.addWidget(label(work['kind']+' · dorobek przykładowy',11,MUTED,wrap=True))
             layout.addWidget(label(work['title'],13,NAVY,True,True))
         message=QWidget(); quote=box(message,margins=14,spacing=5)
-        message.setStyleSheet('background:'+tint(accent,.93)+'; border-radius:12px;')
+        set_themed_style(message, f'background:{tint(accent, .93)}; border-radius:12px;',
+                         f'background:{dark_tint(accent)}; border-radius:12px;')
         quote.addWidget(label('Kilka słów do Ciebie',12,accent,True))
         quote.addWidget(label('„'+person['quote']+'”',14,NAVY,wrap=True))
         layout.addWidget(message)

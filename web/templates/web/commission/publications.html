@@ -11,6 +11,7 @@
     <h1 class="page-title">Opublikowane listy · {{ offer.program.name }}</h1>
     <p class="page-desc">{{ offer.program.faculty.code }} · {{ offer.get_degree_display }} · {{ offer.get_mode_display }}. Każda wersja pozostaje niezmienna w historii.</p>
   </div>
+  <a class="btn btn-secondary btn-sm" href="{% url 'web-commission-csv' offer.id %}">Pobierz listę przyjętych (CSV) ↓</a>
 </div>
 
 {% for pub in publications %}
@@ -22,16 +23,16 @@
       </div>
       {% if pub.reason %}<span class="chip chip-warn">Korekta: {{ pub.reason }}</span>{% endif %}
     </div>
-    <div class="table-wrap">
-      <table>
+    <div class="table-wrap staff-table-wrap">
+      <table class="staff-table" role="table" aria-label="Pozycje opublikowanej listy">
         <thead><tr><th>Miejsce</th><th>Kandydat</th><th>Wynik</th><th>Decyzja</th></tr></thead>
         <tbody>
           {% for e in pub.entries %}
             <tr>
-              <td><strong>{{ e.rank }}</strong></td>
-              <td>{{ e.candidate }}</td>
-              <td>{{ e.score|default:"kolejność" }}</td>
-              <td><span class="chip {% if e.decision == 'qualified' %}chip-teal{% else %}chip-warn{% endif %}">{% if e.decision == 'qualified' %}Zakwalifikowano{% else %}Rezerwa{% endif %}</span></td>
+              <td data-label="Miejsce"><strong>{{ e.rank }}</strong></td>
+              <td class="staff-row-title">{{ e.candidate }}</td>
+              <td data-label="Wynik">{{ e.score|default:"kolejność" }}</td>
+              <td data-label="Decyzja"><span class="chip {% if e.decision == 'qualified' %}chip-teal{% else %}chip-warn{% endif %}">{% if e.decision == 'qualified' %}Zakwalifikowano{% else %}Rezerwa{% endif %}</span></td>
             </tr>
           {% endfor %}
         </tbody>

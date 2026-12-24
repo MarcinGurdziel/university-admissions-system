@@ -12,13 +12,22 @@ class User(AbstractUser):
         CANDIDATE = 'candidate', 'Kandydat'
         COMMISSION = 'commission', 'Komisja rekrutacyjna'
         ADMIN = 'admin', 'Administrator'
+
+    class Theme(models.TextChoices):
+        LIGHT = 'light', 'Jasny'
+        DARK = 'dark', 'Ciemny'
+
     email = models.EmailField(unique=True)
     role = models.CharField(max_length=12, choices=Role.choices, default=Role.CANDIDATE)
+    theme = models.CharField(max_length=5, choices=Theme.choices, default=Theme.LIGHT)
     recovery_hash = models.CharField(max_length=128, blank=True)
     totp_secret = models.CharField(max_length=64, blank=True)
     totp_pending = models.CharField(max_length=64, blank=True)
     totp_last_step = models.BigIntegerField(default=0)
     is_demo = models.BooleanField(default=False)
+
+    class Meta(AbstractUser.Meta):
+        constraints = [models.CheckConstraint(condition=Q(theme__in=('light', 'dark')), name='user_theme_option')]
 
 
 class Session(models.Model):
@@ -335,11 +344,29 @@ class RankingEntry(models.Model):
 
 
 class Notification(models.Model):
+    class Destination(models.TextChoices):
+        APPLICATION = 'application', 'Zgłoszenie'
+        HOUSING = 'housing', 'Akademiki'
+        SUPPORT = 'support', 'Kontakt z komisją'
+
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='notifications')
     title = models.CharField(max_length=150)
     message = models.TextField()
     created_at = models.DateTimeField(default=timezone.now)
     read = models.BooleanField(default=False)
+    destination = models.CharField(max_length=16, choices=Destination.choices, blank=True)
+    target_application = models.ForeignKey(Application, on_delete=models.SET_NULL, null=True, blank=True)
+    target_campaign = models.ForeignKey(Campaign, on_delete=models.SET_NULL, null=True, blank=True)
+
+
+class SupportMessage(models.Model):
+    candidate = models.ForeignKey(User, on_delete=models.PROTECT, related_name='support_thread')
+    sender = models.ForeignKey(User, on_delete=models.PROTECT, related_name='support_messages')
+    body = models.CharField(max_length=2000)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        indexes = [models.Index(fields=['candidate', 'id'], name='support_thread_order')]
 
 
 class EmailDelivery(models.Model):

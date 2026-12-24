@@ -32,7 +32,7 @@ def credit_label(text, url=''):
         return item
     if url:
         item.setTextFormat(Qt.TextFormat.RichText)
-        item.setText(f'<a style="color:#53667E;" href="{escape(url)}">{escape(text)}</a>')
+        item.setText(f'<a href="{escape(url)}">{escape(text)}</a>')
         item.setOpenExternalLinks(True)
         item.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
     else:
@@ -107,11 +107,7 @@ class DiscoveryPages:
         bar = QFrame()
         bar.setObjectName('cmsBar')
         editing = bool(getattr(self, 'cms_edit_mode', False))
-        bar.setStyleSheet(
-            'QFrame#cmsBar { background:#EAF2FA; border:1px solid #C1D7EE; border-radius:11px; }'
-            if editing else
-            'QFrame#cmsBar { background:#F6F9FD; border:1px solid #E1EAF4; border-radius:11px; }'
-        )
+        bar.setProperty('editing', editing)
         row = box(bar, horizontal=True, margins=10, spacing=8)
         row.addWidget(chip('TRYB EDYCJI AKTYWNY' if editing else f'PODGLĄD PORTALU · {page_label.upper()}',
                            NAVY if editing else MUTED, '#D8E8FA' if editing else '#EAEFF5'))
@@ -333,7 +329,7 @@ class DiscoveryPages:
         for i, variants in enumerate(groups.values()):
             o = next((v for v in variants if v['mode'] == 'S'), variants[0])
             frame, content = card(18)
-            frame.setStyleSheet(f"QFrame#card {{background:white; border:1px solid #DEE6F1; border-top:5px solid {o['color']}; border-radius:14px;}}")
+            frame.setStyleSheet(f"QFrame#card {{border-top:5px solid {o['color']};}}")
             heading = box(horizontal=True)
             titles = box(spacing=6)
             titles.addWidget(chip(o['faculty'] + (' + ' + ', '.join(o['partners']) if o['partners'] else ''), NAVY, tint(o['color'])))

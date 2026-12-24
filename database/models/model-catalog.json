@@ -2293,9 +2293,40 @@
         "name": "user_id",
         "type": "bigint",
         "required": true
+      },
+      {
+        "name": "destination",
+        "type": "character varying(16)",
+        "required": true
+      },
+      {
+        "name": "target_application_id",
+        "type": "bigint",
+        "required": false
+      },
+      {
+        "name": "target_campaign_id",
+        "type": "bigint",
+        "required": false
       }
     ],
     "constraints": [
+      {
+        "name": "admissions_notificat_target_application_i_f2317bd9_fk_admission",
+        "kind": "f",
+        "definition": "FOREIGN KEY (target_application_id) REFERENCES admissions_application(id) DEFERRABLE INITIALLY DEFERRED",
+        "columns": [
+          "target_application_id"
+        ]
+      },
+      {
+        "name": "admissions_notificat_target_campaign_id_b093e384_fk_admission",
+        "kind": "f",
+        "definition": "FOREIGN KEY (target_campaign_id) REFERENCES admissions_campaign(id) DEFERRABLE INITIALLY DEFERRED",
+        "columns": [
+          "target_campaign_id"
+        ]
+      },
       {
         "name": "admissions_notification_pkey",
         "kind": "p",
@@ -2314,7 +2345,7 @@
       }
     ],
     "category": "operational",
-    "fd": "id -> title, message, created_at, read, user_id",
+    "fd": "id -> title, message, created_at, read, user_id, destination, target_application_id, target_campaign_id",
     "candidate_keys": [
       [
         "id"
@@ -2331,7 +2362,10 @@
           "message",
           "created_at",
           "read",
-          "user_id"
+          "user_id",
+          "destination",
+          "target_application_id",
+          "target_campaign_id"
         ]
       }
     ],
@@ -2359,6 +2393,18 @@
         [
           "id",
           "user_id"
+        ],
+        [
+          "id",
+          "destination"
+        ],
+        [
+          "id",
+          "target_application_id"
+        ],
+        [
+          "id",
+          "target_campaign_id"
         ]
       ],
       "lossless_basis": "Each intersection is the primary key; an existence anchor preserves rows with absent optional facts.",
@@ -4030,6 +4076,110 @@
     }
   },
   {
+    "table": "admissions_supportmessage",
+    "key": "id",
+    "columns": [
+      {
+        "name": "id",
+        "type": "bigint",
+        "required": true
+      },
+      {
+        "name": "body",
+        "type": "character varying(2000)",
+        "required": true
+      },
+      {
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "required": true
+      },
+      {
+        "name": "candidate_id",
+        "type": "bigint",
+        "required": true
+      },
+      {
+        "name": "sender_id",
+        "type": "bigint",
+        "required": true
+      }
+    ],
+    "constraints": [
+      {
+        "name": "admissions_supportme_candidate_id_5c0f4d3a_fk_admission",
+        "kind": "f",
+        "definition": "FOREIGN KEY (candidate_id) REFERENCES admissions_user(id) DEFERRABLE INITIALLY DEFERRED",
+        "columns": [
+          "candidate_id"
+        ]
+      },
+      {
+        "name": "admissions_supportme_sender_id_947584ec_fk_admission",
+        "kind": "f",
+        "definition": "FOREIGN KEY (sender_id) REFERENCES admissions_user(id) DEFERRABLE INITIALLY DEFERRED",
+        "columns": [
+          "sender_id"
+        ]
+      },
+      {
+        "name": "admissions_supportmessage_pkey",
+        "kind": "p",
+        "definition": "PRIMARY KEY (id)",
+        "columns": [
+          "id"
+        ]
+      }
+    ],
+    "category": "operational",
+    "fd": "id -> body, created_at, candidate_id, sender_id",
+    "candidate_keys": [
+      [
+        "id"
+      ]
+    ],
+    "conditional_unique_keys": [],
+    "functional_dependencies": [
+      {
+        "determinant": [
+          "id"
+        ],
+        "dependent": [
+          "body",
+          "created_at",
+          "candidate_id",
+          "sender_id"
+        ]
+      }
+    ],
+    "reference_6nf": {
+      "anchor": [
+        "id"
+      ],
+      "facts": [
+        [
+          "id",
+          "body"
+        ],
+        [
+          "id",
+          "created_at"
+        ],
+        [
+          "id",
+          "candidate_id"
+        ],
+        [
+          "id",
+          "sender_id"
+        ]
+      ],
+      "lossless_basis": "Each intersection is the primary key; an existence anchor preserves rows with absent optional facts.",
+      "constraint_preservation": "Alternative keys and multi-column CHECK constraints apply to the reconstructed relation; the reference schema is read-only.",
+      "dependency_scope": "Declared keys and domain dependencies; no FD inferred merely from sample equality."
+    }
+  },
+  {
     "table": "admissions_user",
     "key": "id",
     "columns": [
@@ -4117,6 +4267,11 @@
         "name": "is_demo",
         "type": "boolean",
         "required": true
+      },
+      {
+        "name": "theme",
+        "type": "character varying(5)",
+        "required": true
       }
     ],
     "constraints": [
@@ -4143,10 +4298,18 @@
         "columns": [
           "username"
         ]
+      },
+      {
+        "name": "user_theme_option",
+        "kind": "c",
+        "definition": "CHECK (((theme)::text = ANY ((ARRAY['light'::character varying, 'dark'::character varying])::text[])))",
+        "columns": [
+          "theme"
+        ]
       }
     ],
     "category": "operational",
-    "fd": "id -> password, last_login, is_superuser, username, first_name, last_name, is_staff, is_active, date_joined, email, role, recovery_hash, totp_secret, totp_pending, totp_last_step, is_demo",
+    "fd": "id -> password, last_login, is_superuser, username, first_name, last_name, is_staff, is_active, date_joined, email, role, recovery_hash, totp_secret, totp_pending, totp_last_step, is_demo, theme",
     "candidate_keys": [
       [
         "email"
@@ -4180,7 +4343,8 @@
           "totp_secret",
           "totp_pending",
           "totp_last_step",
-          "is_demo"
+          "is_demo",
+          "theme"
         ]
       },
       {
@@ -4203,7 +4367,8 @@
           "totp_secret",
           "totp_pending",
           "totp_last_step",
-          "is_demo"
+          "is_demo",
+          "theme"
         ]
       },
       {
@@ -4226,7 +4391,8 @@
           "totp_secret",
           "totp_pending",
           "totp_last_step",
-          "is_demo"
+          "is_demo",
+          "theme"
         ]
       }
     ],
@@ -4298,6 +4464,10 @@
         [
           "id",
           "is_demo"
+        ],
+        [
+          "id",
+          "theme"
         ]
       ],
       "lossless_basis": "Each intersection is the primary key; an existence anchor preserves rows with absent optional facts.",

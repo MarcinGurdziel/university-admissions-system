@@ -1,0 +1,15 @@
+<ul class="support-threads"
+    hx-get="{% url 'web-commission-support-list' %}?rev={{ thread_revision|urlencode }}&amp;selected={{ candidate.pk|default:selected_id }}&amp;q={{ q|urlencode }}"
+    hx-trigger="every 3s" hx-swap="outerHTML" data-background-poll>
+  {% for thread in threads %}
+    <li>
+      <a href="{% url 'web-commission-support-thread' thread.pk %}{% if q %}?q={{ q|urlencode }}{% endif %}#rozmowa"
+         {% if thread.pk == candidate.pk or thread.pk|stringformat:"s" == selected_id %}aria-current="page"{% endif %}>
+        <strong>{{ thread.first_name }} {{ thread.last_name }}</strong>
+        <span>{{ thread.email }}{% if not thread.is_active %} · Konto zablokowane{% endif %}</span>
+      </a>
+    </li>
+  {% empty %}
+    <li class="support-empty">{% if q %}Brak rozmów pasujących do wyszukiwania.{% else %}Nie ma jeszcze rozpoczętych rozmów.{% endif %}</li>
+  {% endfor %}
+</ul>

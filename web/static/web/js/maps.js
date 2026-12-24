@@ -27,10 +27,17 @@
 
   // Pamięć podręczna lokalnych warstw GeoJSON/JSON oraz konfiguracja płótna Canvas dla ekranów HiDPI
   const cache = {};
-  async function loadMap(file) {
+  function loadMap(file) {
     if (!cache[file]) {
-      const resp = await fetch('/assets/maps/' + file);
-      cache[file] = await resp.json();
+      cache[file] = fetch('/assets/maps/' + file)
+        .then((response) => {
+          if (!response.ok) throw new Error('Nie udało się wczytać warstwy mapy.');
+          return response.json();
+        })
+        .catch((error) => {
+          delete cache[file];
+          throw error;
+        });
     }
     return cache[file];
   }
@@ -240,17 +247,20 @@
   };
 
   // Mapa przeglądowa (projekcja azymutalna równoodległościowa) prezentująca promień odległości od kampusu PK
-  window.initOverviewMap = async function (canvas, campus, radiusKm) {
+  window.initOverviewMap = function (canvas, campus, radiusKm) {
     const radius = radiusKm !== null && radiusKm !== undefined ? Number(radiusKm) : null;
-    const [cityRows, regionRows, countryRows] = await Promise.all([
-      loadMap('krakow-osm.json'),
-      loadMap('region-natural-earth.json'),
-      loadMap('granice-natural-earth.json')
-    ]);
+    let revision = 0;
 
-    function draw() {
+    async function draw() {
+      const current = ++revision;
       const { ctx, w, h } = setupHiDPI(canvas);
       const scale = Math.min(w, h) * 0.33 / Math.max(radius !== null ? radius : 3.3, 0.28);
+      const [cityRows, regionRows, countryRows] = await Promise.all([
+        scale >= 7 ? loadMap('krakow-osm.json') : [],
+        scale < 28 ? loadMap('region-natural-earth.json') : [],
+        scale < 9 ? loadMap('granice-natural-earth.json') : []
+      ]);
+      if (current !== revision) return;
       const lat0 = campus[0] * Math.PI / 180;
       const lon0 = campus[1] * Math.PI / 180;
       const sin0 = Math.sin(lat0), cos0 = Math.cos(lat0);

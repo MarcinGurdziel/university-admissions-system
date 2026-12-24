@@ -119,3 +119,18 @@ Przy zachowaniu pełnej zgodności z wymaganiami `F01–F20`, `N01–N10`, braki
 - **Komunikacja przez Apache Kafka 3.9 (KRaft):** bezpieczny transakcyjnie producent zdarzeń domenowych w `admissions/kafka_events.py` (`transaction.on_commit`), konsument z idempotencją po `event_id`, DLQ (`pk.admissions.dlq`) i pomiarem opóźnień P95, spinane przez `docker-compose.yml`.
 - **Konteneryzacja per klient i CI/CD:** szablon dedykowanego stosu kontenerów `docker-compose.tenant.yml` + `tools/provision_tenant.py` oraz automatyczny potok GitHub Actions `.github/workflows/ci.yml` (`core-tests`, `microservices-tests`, `security-audit`, `docker-build`).
 - Pełna dokumentacja uzupełniająca: [ARCHITEKTURA-MIKROSERWISY.md](architecture/ARCHITEKTURA-MIKROSERWISY.md), [CYKL-ZYCIA-I-TESTOWANIE.md](architecture/CYKL-ZYCIA-I-TESTOWANIE.md), [KONTEKST-BIZNESOWY-I-RYZYKA.md](architecture/KONTEKST-BIZNESOWY-I-RYZYKA.md).
+
+## Rozszerzenie portalu i obsługi kandydatów
+
+| Obszar | Kryterium weryfikacji |
+|---|---|
+| F01, F02, N03 · Konto | Zmiana hasła wymaga aktualnego hasła. Po zapisie działa bieżąca sesja i wygasają pozostałe. Blokada w panelu administratora kończy sesje, odrzuca nowe logowania i zapisuje powód w audycie. |
+| F03, F06, N06 · Katalog i formularze | Akcja utworzenia szkicu jest u góry dostępnej oferty. Przy szerokości 375 px główne widoki kandydata i komisji pozostają czytelne bez poziomego przesuwania całej strony. Po sugestii Geoportalu formularz zachowuje wpisany adres, a przycisk zmienia kod pocztowy. |
+| N06 · Wygląd | Kandydat i komisja w portalu oraz administrator w aplikacji desktopowej mogą wybrać jasny lub ciemny motyw. Po ponownym zalogowaniu widoczny jest motyw zapisany na tym koncie. Oba motywy zachowują oznaczenia kolorystyczne wydziałów. |
+| F16 · Pokrewne kierunki | W trakcie naboru panel złożonego zgłoszenia na I stopień może wskazać do trzech innych kierunków z tej edycji. Dla każdej propozycji widać wspólną dopuszczoną kwalifikację zawodową. Stan zapisów podaje karta oferty. |
+| F17 · Powiadomienia | Odczyt zmienia stan wyłącznie wybranej wiadomości kandydata i aktualizuje licznik. Nowe powiadomienia rekrutacyjne, mieszkaniowe i odpowiedzi komisji prowadzą do odpowiedniego miejsca w portalu. |
+| F18, N02 · Moderacja | Administrator może usunąć zgłoszenie spoza publikacji w trwającym naborze. Zgłoszenie z opublikowanej listy można wycofać, zachowując pozycję i wersję listy. Zakończone rozstrzygnięcia pozostają w archiwum. |
+| F19 · Eksport | Komisja i administrator pobierają potwierdzone miejsca dla wybranej oferty z widoku list. Eksport obejmuje dane przewidziane w F19. |
+| FAQ, N03, N08 · Kontakt | Gość czyta FAQ. Kandydat widzi własną rozmowę, a komisja odpowiada w rozpoczętym wątku. Portal sprawdza nowe wiadomości co trzy sekundy. Ranking sprawdza stan co pięć sekund i zachowuje tabelę, gdy wynik odczytu jest identyczny. |
+
+Migracja `0012` dodaje cele powiadomień i tabelę wiadomości. Używa istniejących kont oraz sesji. Modele operacyjne i referencyjny rozkład 6NF znajdują się w `database/models/`. Testy brzegowe portalu obejmuje `web/tests.py`.

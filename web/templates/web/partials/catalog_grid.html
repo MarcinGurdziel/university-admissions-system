@@ -10,7 +10,7 @@
           <div class="prog-head">
             <div style="min-width:0; flex:1;">
               <div class="btn-row" style="gap:6px; margin-bottom:4px;">
-                <span class="chip" style="background:{{ group.color }}1A; color:{{ group.color }};">
+                <span class="chip faculty-accent faculty-tint" style="--faculty-color:{{ group.color }};">
                   {{ group.faculty }}{% if group.partners %} + {{ group.partners|join:", " }}{% endif %}
                 </span>
                 <span class="chip chip-muted">{{ group.degree_label }}</span>

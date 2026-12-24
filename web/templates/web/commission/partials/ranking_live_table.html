@@ -26,25 +26,25 @@
   {% endif %}
 </div>
 
-<div class="table-wrap">
-  <table>
+<div class="table-wrap staff-table-wrap">
+  <table class="staff-table" role="table" aria-label="Bieżący ranking kandydatów">
     <thead>
       <tr><th>Miejsce</th><th>Kandydat</th><th>Wynik</th><th>Kwalifikacja</th><th>Status</th><th>Złożono</th><th>Akcje</th></tr>
     </thead>
     <tbody>
       {% for r in preview.rows %}
         <tr>
-          <td><strong>{{ r.rank }}</strong></td>
-          <td>{{ r.candidate }}</td>
-          <td><strong>{{ r.score|default:"kolejność" }}</strong></td>
-          <td>
+          <td data-label="Miejsce"><strong>{{ r.rank }}</strong></td>
+          <td class="staff-row-title">{{ r.candidate }}</td>
+          <td data-label="Wynik"><strong>{{ r.score|default:"kolejność" }}</strong></td>
+          <td data-label="Kwalifikacja">
             <span class="chip {% if r.selected %}chip-teal{% else %}chip-warn{% endif %}">
               {% if r.selected %}W limicie{% else %}Rezerwa{% endif %}
             </span>
           </td>
-          <td>{{ r.status_label }}</td>
-          <td class="field-hint">{{ r.submitted_fmt }}</td>
-          <td>
+          <td data-label="Status">{{ r.status_label }}</td>
+          <td data-label="Złożono" class="field-hint">{{ r.submitted_fmt }}</td>
+          <td class="staff-row-actions">
             <div class="btn-row">
               <a class="btn btn-secondary btn-sm" href="/komisja/weryfikacja/{{ r.id }}">Zgłoszenie</a>
               {% if r.can_correct %}

@@ -1,21 +1,33 @@
 {% extends "web/base.html" %}
 {% block title %}{{ offer.name }} ({{ offer.degree_label }}){% endblock %}
 {% block content %}
-<div style="margin-bottom:14px;">
-  <a href="/kierunki" class="btn btn-secondary btn-sm">← Wróć do katalogu kierunków</a>
-</div>
+<a href="/kierunki" class="back-link">← Katalog kierunków</a>
 
-<section class="hero" style="min-height:200px;">
+<section class="hero offer-hero" style="--offer-accent:{{ offer.color }};">
   <div class="hero-bg" style="background-image:url('{{ offer.image_url }}');"></div>
   <div class="hero-overlay"></div>
   <div class="hero-content">
-    <div class="btn-row" style="margin-bottom:10px;">
-      <span class="chip" style="background:#fff; color:{{ offer.color }};">{{ offer.faculty }} · {{ offer.faculty_name }}</span>
-      <span class="chip" style="background:rgba(255,255,255,0.18); color:#fff;">{{ offer.degree_label }}</span>
-      <span class="chip" style="background:rgba(255,255,255,0.18); color:#fff;">{{ offer.mode_label }}</span>
-    </div>
+    <div class="offer-faculty">{{ offer.faculty_name }}</div>
     <h1>{{ offer.name }}</h1>
-    <p>{{ offer.description }}</p>
+    <p class="offer-mode">{{ offer.degree_label }} · {{ offer.mode_label }}</p>
+    <div class="offer-primary">
+      {% if web_role == 'candidate' and existing_app_id %}
+        <a class="btn btn-white" href="/zgloszenia/{{ existing_app_id }}">Otwórz moje zgłoszenie →</a>
+      {% elif web_role == 'candidate' and offer.open %}
+        <form method="post" action="/zgloszenia/utworz/{{ offer.id }}">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-white">Utwórz zgłoszenie →</button>
+        </form>
+      {% elif web_role == 'guest' and offer.open %}
+        <a class="btn btn-white" href="/logowanie?next=/kierunki/{{ offer.id }}">Zaloguj się, aby złożyć zgłoszenie →</a>
+      {% endif %}
+      {% if offer.open %}
+        <span class="offer-deadline">Zapisy do {{ offer.application_end_fmt }}</span>
+      {% else %}
+        <span class="offer-deadline">Zapisy zamknięte</span>
+      {% endif %}
+      {% if alternatives %}<a class="offer-related-link" href="#pokrewne-kierunki">Pokrewne kierunki ↓</a>{% endif %}
+    </div>
   </div>
 </section>
 
@@ -24,32 +36,53 @@
     <span style="font-weight:600; color:var(--pk-navy);">Wybierz tryb studiów dla tego kierunku:</span>
     <div class="btn-row">
       {% for s in siblings %}
-        <a href="/kierunki/{{ s.id }}" class="btn btn-sm{% if s.id != offer.id %} btn-secondary{% endif %}">
-          {{ s.mode_label }}{% if s.tuition_per_semester %} ({{ s.tuition_per_semester }} zł/sem.){% endif %}
-        </a>
+        {% if s.id == offer.id %}
+          <span class="chip chip-info offer-mode-selected">{{ s.mode_label }}</span>
+        {% else %}
+          <a href="/kierunki/{{ s.id }}" class="btn btn-secondary btn-sm">
+            {{ s.mode_label }}{% if s.tuition_per_semester %} ({{ s.tuition_per_semester }} zł/sem.){% endif %}
+          </a>
+        {% endif %}
       {% endfor %}
     </div>
   </div>
 {% endif %}
 
+<section class="card offer-intro">
+  <h2 class="card-title">Czego nauczysz się na tym kierunku?</h2>
+  <p>{{ offer.description }}</p>
+  {% if offer.story.lead %}<p>{{ offer.story.lead }}</p>{% endif %}
+  {% if offer.story.project or offer.story.career %}
+    <div class="offer-outcomes">
+      {% if offer.story.project %}
+        <div><h3>Przykładowy projekt</h3><p>{{ offer.story.project }}</p></div>
+      {% endif %}
+      {% if offer.story.career %}
+        <div><h3>Co po studiach?</h3><p>{{ offer.story.career }}</p></div>
+      {% endif %}
+    </div>
+  {% endif %}
+</section>
+
 <div class="grid-2">
   <div class="card">
     <h2 class="card-title">Parametry i harmonogram oferty</h2>
-    <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:14px;">
-      <div class="card card-tight" style="margin:0; background:#F8FAFD;">
+    <div class="offer-metrics">
+      <div class="card card-tight" style="margin:0; background:var(--pk-soft);">
         <div class="field-hint">Planowany limit miejsc</div>
         <div style="font-size:20px; font-weight:800; color:var(--pk-navy);">{{ offer.capacity }}</div>
       </div>
-      <div class="card card-tight" style="margin:0; background:#F8FAFD;">
+      <div class="card card-tight" style="margin:0; background:var(--pk-soft);">
         <div class="field-hint">Minimum uruchomienia</div>
-        <div style="font-size:20px; font-weight:800; color:var(--pk-navy);">{{ offer.minimum }} (potwierdzono: {{ offer.confirmed }})</div>
+        <div style="font-size:20px; font-weight:800; color:var(--pk-navy);">{{ offer.minimum }}</div>
+        <div class="field-hint">Potwierdzono {{ offer.confirmed }}</div>
       </div>
-      <div class="card card-tight" style="margin:0; background:#F8FAFD;">
+      <div class="card card-tight" style="margin:0; background:var(--pk-soft);">
         <div class="field-hint">Opłata rekrutacyjna</div>
         <div style="font-size:20px; font-weight:800; color:var(--pk-navy);">{{ offer.fee }} zł</div>
       </div>
-      <div class="card card-tight" style="margin:0; background:#F8FAFD;">
-        <div class="field-hint">Czesne semestralne (przykładowe)</div>
+      <div class="card card-tight" style="margin:0; background:var(--pk-soft);">
+        <div class="field-hint">Czesne za semestr</div>
         <div style="font-size:20px; font-weight:800; color:var(--pk-navy);">{% if offer.tuition_per_semester %}{{ offer.tuition_per_semester }} zł{% else %}Bezpłatne{% endif %}</div>
       </div>
     </div>
@@ -72,24 +105,6 @@
       <div class="alert alert-warn">Liczba zainteresowanych ({{ offer.interested }}) jest poniżej minimum ({{ offer.minimum }}). Kierunek może nie zostać uruchomiony — rozważ równoległe zgłoszenie alternatywne.</div>
     {% endif %}
 
-    <div class="btn-row" style="margin-top:12px;">
-      {% if web_role == 'candidate' %}
-        {% if existing_app_id %}
-          <a class="btn" href="/zgloszenia/{{ existing_app_id }}">Otwórz moje zgłoszenie →</a>
-        {% elif offer.open %}
-          <form method="post" action="/zgloszenia/utworz/{{ offer.id }}">
-            {% csrf_token %}
-            <button type="submit" class="btn">Utwórz zgłoszenie na tę ofertę →</button>
-          </form>
-        {% else %}
-          <button type="button" class="btn" disabled>Zapisy obecnie niedostępne</button>
-        {% endif %}
-      {% elif web_role == 'guest' %}
-        <a class="btn" href="/logowanie?next=/kierunki/{{ offer.id }}">Zaloguj się, aby złożyć zgłoszenie</a>
-      {% elif web_role == 'commission' %}
-        <a class="btn btn-secondary" href="/komisja/kierunki">Zarządzaj w panelu komisji →</a>
-      {% endif %}
-    </div>
   </div>
 
   <div class="card">
@@ -120,14 +135,6 @@
       <p style="font-size:13.5px;"><strong>Kwalifikacja:</strong> decyduje kolejność złożenia kompletnego zgłoszenia oraz posiadanie dyplomu co najmniej I stopnia.</p>
     {% endif %}
 
-    {% if offer.story %}
-      <hr style="border:none; border-top:1px solid #EEF2F7; margin:14px 0;">
-      <h3 style="margin:0 0 6px; font-size:15px; color:var(--pk-navy);">Czym zajmujesz się na kierunku?</h3>
-      <p style="font-size:13.5px; margin:0 0 8px;">{{ offer.story.lead }}</p>
-      <p style="font-size:13px; color:var(--pk-muted); margin:0 0 6px;"><strong>Przykładowy projekt:</strong> {{ offer.story.project }}</p>
-      <p style="font-size:13px; color:var(--pk-muted); margin:0;"><strong>Perspektywy:</strong> {{ offer.story.career }}</p>
-    {% endif %}
-
     <div class="btn-row" style="margin-top:14px;">
       <a class="btn btn-secondary btn-sm" href="{{ syllabus_url }}" target="_blank" rel="noopener noreferrer">Sylabusy PK ↗</a>
       <a class="btn btn-secondary btn-sm" href="{{ informator_url }}" target="_blank" rel="noopener noreferrer">Informator ↗</a>
@@ -135,4 +142,5 @@
     </div>
   </div>
 </div>
+{% include 'web/partials/related_offers.html' %}
 {% endblock %}

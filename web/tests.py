@@ -1,5 +1,6 @@
 """Kompleksowe testy integracyjne i E2E portalu webowego (Gość, Kandydat, Komisja) oraz administracyjnego API ratunkowego."""
 from decimal import Decimal
+import gzip
 from io import BytesIO
 from unittest.mock import patch
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -13,9 +14,9 @@ from rest_framework.test import APIClient
 from admissions import api as api_views, profiles, services
 from admissions.identity import demo_pesel
 from admissions.models import (
-    Application, AuditEvent, Campaign, CandidateContact, CandidateIdentity,
-    Diploma, Document, ExamResult, HousingApplication, Offer, ProfileDocument,
-    ProfilePhoto, Publication, Residence, Session, User,
+    AllowedProfession, Application, AuditEvent, Campaign, CandidateContact, CandidateIdentity,
+    Diploma, Document, ExamResult, HousingApplication, Notification, Offer, ProfileDocument,
+    ProfilePhoto, Publication, Residence, Session, SupportMessage, User,
 )
 from web.auth import COOKIE_NAME
 
@@ -69,6 +70,204 @@ class WebPortalTests(TestCase):
         client = Client(enforce_csrf_checks=True)
         resp = client.post('/logowanie', {'email': 'kandydat@demo.local', 'password': self.demo_pw})
         self.assertEqual(resp.status_code, 403)
+
+    def test_theme_follows_the_account_across_logins(self):
+        candidate, _ = self._web_login('kandydat@demo.local')
+        self.assertContains(candidate.get('/profil'), 'data-theme="light"')
+        response = candidate.post('/wyglad', {'theme': 'dark'}, HTTP_ACCEPT='application/json')
+        self.assertEqual(response.json(), {'theme': 'dark'})
+        self.assertEqual(candidate.post('/wyglad', {'theme': 'sepia'}, HTTP_ACCEPT='application/json').status_code, 400)
+        csrf_client = Client(enforce_csrf_checks=True)
+        csrf_client.cookies.update(candidate.cookies)
+        self.assertEqual(csrf_client.post('/wyglad', {'theme': 'light'}).status_code, 403)
+        self.assertEqual(candidate.get('/wyglad').status_code, 405)
+
+        candidate.post('/wyloguj')
+        candidate, _ = self._web_login('kandydat@demo.local')
+        commission, _ = self._web_login('komisja@demo.local')
+        self.assertContains(candidate.get('/profil'), 'data-theme="dark"')
+        self.assertContains(commission.get('/komisja/pulpit'), 'data-theme="light"')
+        self.assertContains(Client().get('/odkryj'), 'data-theme="light"')
+        response = candidate.post('/wyglad', {'theme': 'light', 'next': '/profil'})
+        self.assertRedirects(response, '/profil')
+        self.assertContains(candidate.get('/profil'), 'data-theme="light"')
+
+    def test_desktop_theme_is_exposed_at_next_sign_in(self):
+        admin = self._api_admin()
+        self.assertEqual(admin.get('/api/workspace').json()['user']['theme'], 'light')
+        response = admin.post('/api/action', {'action': 'set_theme', 'theme': 'dark'}, format='json')
+        self.assertEqual(response.json(), {'theme': 'dark'})
+        response = APIClient().post('/api/login', {
+            'email': 'admin@demo.local', 'password': self.demo_pw,
+        }, format='json')
+        self.assertEqual(response.json()['user']['theme'], 'dark')
+
+    def test_workspace_session_view_returns_account_and_sync_state(self):
+        admin = self._api_admin()
+        response = admin.get('/api/workspace?view=session')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(set(response.json()), {'user', 'revision', 'unread_notifications'})
+        self.assertEqual(response.json()['user']['email'], 'admin@demo.local')
+
+    def test_public_stylesheet_can_be_compressed_and_revalidated(self):
+        path = '/static/web/css/app.css'
+        plain = self.client.get(path, HTTP_ACCEPT_ENCODING='gzip;q=0')
+        compressed = self.client.get(path, HTTP_ACCEPT_ENCODING='gzip')
+        self.assertEqual(compressed.status_code, 200)
+        self.assertEqual(compressed['Content-Encoding'], 'gzip')
+        self.assertIn('Accept-Encoding', compressed['Vary'])
+        self.assertEqual(gzip.decompress(b''.join(compressed.streaming_content)), b''.join(plain.streaming_content))
+        revalidated = self.client.get(path, HTTP_ACCEPT_ENCODING='gzip', HTTP_IF_NONE_MATCH=compressed['ETag'])
+        self.assertEqual(revalidated.status_code, 304)
+        self.assertEqual(revalidated['ETag'], compressed['ETag'])
+        self.assertIn('public', revalidated['Cache-Control'])
+
+    def test_support_is_private_and_replies_link_to_the_thread(self):
+        cand, _ = self._web_login('kandydat@demo.local')
+        other, _ = self._web_login('przyjety@demo.local')
+        comm, _ = self._web_login('komisja@demo.local')
+        account = User.objects.get(email='kandydat@demo.local')
+        thread = f'/komisja/rozmowy/{account.pk}'
+
+        self.assertContains(Client().get('/faq'), 'Najczęstsze pytania')
+        self.assertEqual(cand.post('/faq', {'message': 'Kiedy będą wyniki?'}).status_code, 302)
+        first = SupportMessage.objects.get(candidate=account)
+        self.assertNotContains(other.get('/faq/wiadomosci'), first.body)
+        self.assertEqual(other.get(thread).status_code, 403)
+        self.assertContains(comm.get('/komisja/rozmowy'), thread)
+        self.assertContains(comm.get(thread), first.body)
+        self.assertEqual(cand.get(f'/faq/wiadomosci?since={first.pk}').status_code, 204)
+
+        self.assertEqual(comm.post(thread, {'message': 'Zobacz daty w harmonogramie.'}).status_code, 302)
+        self.assertContains(cand.get(f'/faq/wiadomosci?since={first.pk}'), 'Zobacz daty w harmonogramie.')
+        self.assertContains(cand.get('/powiadomienia'), '/faq#rozmowa')
+
+    def test_change_password_and_blocking_revoke_sessions(self):
+        cand, _ = self._web_login('kandydat@demo.local')
+        second, _ = self._web_login('kandydat@demo.local')
+        new_password = 'HasloZmienioneTest42!'
+        response = cand.post('/bezpieczenstwo', {
+            'op': 'change_password', 'current_password': self.demo_pw,
+            'new_password': new_password, 'confirmation': new_password,
+        }, follow=True)
+        self.assertContains(response, 'Hasło zmienione')
+        self.assertEqual(second.get('/pulpit').status_code, 302)
+        self.assertEqual(self._web_login('kandydat@demo.local')[1].status_code, 200)
+        self.assertEqual(self._web_login('kandydat@demo.local', new_password)[1].status_code, 302)
+
+        account = User.objects.get(email='kandydat@demo.local')
+        offer = Offer.objects.filter(campaign=services.current_campaign(), degree='I').exclude(applications__candidate=account).first()
+        draft = services.create_application(account, offer.pk)
+        admin = self._api_admin()
+        response = admin.post('/api/action', {
+            'action': 'admin_block_account', 'user_id': account.pk, 'id': draft.pk, 'reason': 'Weryfikacja moderacji',
+        }, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['result'], 'deleted')
+        self.assertFalse(Application.objects.filter(pk=draft.pk).exists())
+        self.assertFalse(Session.objects.filter(user=account).exists())
+        self.assertEqual(cand.get('/pulpit').status_code, 302)
+        self.assertEqual(self._web_login('kandydat@demo.local', new_password)[1].status_code, 200)
+
+    def test_postal_suggestion_preserves_the_pending_profile(self):
+        cand, _ = self._web_login('kandydat@demo.local')
+        account = User.objects.get(email='kandydat@demo.local')
+        payload = {
+            'op': 'save', 'first_name': 'Anna', 'last_name': 'Nowe nazwisko', 'phone': '500600700',
+            'city': 'Kraków', 'street': 'Warszawska', 'building': '24', 'apartment': '2', 'postal_code': '35-064',
+            'average': '4.30', 'exam_level': ['basic'], 'exam_subject': ['matematyka'], 'exam_value': ['75'],
+        }
+        with patch.object(profiles, 'geocode', side_effect=profiles.PostalCodeMismatch('31-155')):
+            suggested = cand.post('/profil', payload)
+        self.assertContains(suggested, 'Geoportal rozpoznał ten budynek')
+        self.assertEqual(suggested.context['profile']['address']['street'], 'Warszawska')
+        self.assertEqual(suggested.context['profile']['last_name'], 'Nowe nazwisko')
+        self.assertEqual(suggested.context['exams_json'][0]['value'], '75')
+        with patch.object(profiles, 'geocode', return_value=(Decimal('50.07'), Decimal('19.94'))):
+            saved = cand.post('/profil', dict(payload, postal_code='31-155'))
+        self.assertEqual(saved.status_code, 302)
+        residence = Residence.objects.get(user=account)
+        self.assertEqual((residence.city, residence.street, residence.postal_code), ('Kraków', 'Warszawska', '31-155'))
+
+    def test_related_offers_use_shared_qualifications_without_a_candidate_exam(self):
+        cand, _ = self._web_login('kandydat@demo.local')
+        account = User.objects.get(email='kandydat@demo.local')
+        campaign = services.current_campaign()
+        offers = Offer.objects.filter(campaign=campaign, degree='I', state='open', mode='S').exclude(applications__candidate=account)
+        source, peer = list(offers.order_by('pk')[:2])
+        tech = 'technik kwalifikacja testowa'
+        source.allowed_professions.all().delete()
+        AllowedProfession.objects.bulk_create([
+            AllowedProfession(offer=source, name=tech), AllowedProfession(offer=peer, name=tech),
+        ])
+        app = services.create_application(account, source.pk)
+        path = f'/zgloszenia/{app.pk}'
+        self.assertContains(cand.get(path), 'Pokrewne kierunki')
+        app.status = 'rejected'
+        app.save(update_fields=['status'])
+        response = cand.get(path)
+        self.assertContains(response, 'Co możesz teraz zrobić?')
+        self.assertFalse(response.context['can_continue'])
+        self.assertEqual(response.context['next_round'].number, 2)
+        self.assertEqual([(o['id'], o['shared']) for o in response.context['alternatives']], [(peer.pk, [tech])])
+        self.assertContains(cand.get('/zgloszenia'), path + '#co-dalej')
+        self.assertContains(cand.get(f'/kierunki/{source.pk}'), f'/kierunki/{peer.pk}')
+        self.assertEqual([o['id'] for o in self.client.get(f'/api/catalog/{source.pk}/related').json()], [peer.pk])
+        self.assertFalse(account.exam_results.filter(subject=tech).exists())
+        services.create_application(account, peer.pk)
+        self.assertNotIn(peer.pk, [o['id'] for o in cand.get(path).context['alternatives']])
+
+    def test_application_after_rejection_previews_and_submits_latest_profile_results(self):
+        account = User.objects.get(email='kandydat@demo.local')
+        commission = User.objects.get(email='komisja@demo.local')
+        campaign = services.current_campaign()
+        offers = campaign.offers.filter(degree='I', mode='S', state='open', portfolio_required=False,
+                                         allowed_subjects__subject='informatyka').exclude(applications__candidate=account)
+        first, second = list(offers.order_by('pk')[:2])
+
+        def set_results(math, extended):
+            account.exam_results.all().delete()
+            ExamResult.objects.bulk_create([
+                ExamResult(user=account, subject='matematyka', level='basic', value=math),
+                ExamResult(user=account, subject='informatyka', level='extended', value=extended),
+            ])
+
+        def submit_offer(offer):
+            app = services.create_application(account, offer.pk)
+            Document.objects.create(application=app, kind='fee', revision=1, file='test.pdf',
+                                    original_name='test.pdf', sha256='0' * 64)
+            return services.submit(account, app.pk)
+
+        set_results(91, 83)
+        old = submit_offer(first)
+        set_results(72, 64)
+        other = submit_offer(second)
+        self.assertEqual((other.input_snapshot['M'], other.input_snapshot['P1']), ('72.00', '64.00'))
+        services.review(commission, old.pk, {'decision': 'reject', 'feedback': 'Proszę poprawić dokument.'})
+
+        candidate, _ = self._web_login(account.email)
+        url = f'/zgloszenia/{old.pk}'
+        rejected = candidate.get(url)
+        self.assertEqual(rejected.context['app']['preview']['M'], '91.00')
+        self.assertNotContains(rejected, 'Otwórz szkic w turze')
+        round2 = campaign.rounds.get(degree='I', number=2)
+        campaign.demo_clock = round2.start
+        campaign.save(update_fields=['demo_clock'])
+        self.assertContains(candidate.get(url), 'Otwórz szkic w turze 2')
+        draft = candidate.post(url, {'op': 'continue'}, follow=True)
+        self.assertContains(draft, 'Podgląd z aktualnych danych w profilu')
+        self.assertEqual((draft.context['app']['preview']['M'], draft.context['app']['preview']['P1']), ('72.00', '64.00'))
+        self.assertIsNone(draft.context['app']['submitted_at'])
+
+        account.exam_results.filter(level='extended').delete()
+        incomplete = candidate.get(url)
+        self.assertIsNone(incomplete.context['app']['preview'])
+        self.assertContains(incomplete, 'Dodaj co najmniej jeden dopuszczony przedmiot')
+        set_results(74, 69)
+        self.assertRedirects(candidate.post(url, {'op': 'submit', 'expected_round': '2'}), url, fetch_redirect_response=False)
+        old.refresh_from_db()
+        self.assertEqual((old.status, old.round.number), ('submitted', 2))
+        self.assertEqual((old.input_snapshot['M'], old.input_snapshot['P1']), ('74.00', '69.00'))
 
     def test_admin_blocked_from_web_portal(self):
         client, resp = self._web_login('admin@demo.local')
@@ -240,10 +439,14 @@ class WebPortalTests(TestCase):
         app_obj.refresh_from_db()
         self.assertEqual(app_obj.status, 'correction')
 
-        # Kandydatka widzi nieprzeczytane powiadomienie i oznacza powiadomienia jako przeczytane
-        self.assertGreater(user.notifications.filter(read=False).count(), 0)
-        self.assertEqual(cand.post('/powiadomienia').status_code, 302)
-        self.assertEqual(user.notifications.filter(read=False).count(), 0)
+        # Kandydatka odczytuje jedno powiadomienie. Pozostałe pozostają nieprzeczytane.
+        unread = user.notifications.filter(read=False)
+        count = unread.count()
+        notice = unread.get(title='Weryfikacja zgłoszenia', target_application_id=app_id)
+        self.assertGreater(count, 1)
+        self.assertContains(cand.get('/powiadomienia'), f'/zgloszenia/{app_id}?campaign_id=')
+        self.assertEqual(cand.post('/powiadomienia', {'notification_id': notice.pk}).status_code, 302)
+        self.assertEqual(unread.count(), count - 1)
 
         # Ponowne złożenie zgłoszenia przez kandydatkę
         self.assertEqual(cand.post(f'/zgloszenia/{app_id}', {'op': 'submit'}).status_code, 302)
@@ -269,8 +472,16 @@ class WebPortalTests(TestCase):
         live = comm.get(f'/komisja/ranking/{offer.id}?partial=1', HTTP_HX_REQUEST='true')
         self.assertEqual(live.status_code, 200)
         self.assertContains(live, 'Anna Kowalska')
+        version = live.context['ranking_version']
+        self.assertEqual(comm.get(f'/komisja/ranking/{offer.id}?partial=1&version={version}', HTTP_HX_REQUEST='true').status_code, 204)
+        offer.capacity += 1
+        offer.save(update_fields=['capacity'])
+        changed_live = comm.get(f'/komisja/ranking/{offer.id}?partial=1&version={version}', HTTP_HX_REQUEST='true')
+        self.assertNotEqual(changed_live.context['ranking_version'], version)
         self.assertEqual(comm.get('/komisja/akademiki').status_code, 200)
-        csv_resp = comm.get('/komisja/eksport-csv')
+        csv_url = f'/komisja/kierunki/{offer.id}/przyjeci.csv'
+        self.assertEqual(cand.get(csv_url).status_code, 403)
+        csv_resp = comm.get(csv_url)
         self.assertEqual(csv_resp.status_code, 200)
         self.assertIn('text/csv', csv_resp['Content-Type'])
 
@@ -349,6 +560,33 @@ class WebPortalTests(TestCase):
         })
         self.assertEqual(commit.status_code, 200)
         self.assertEqual(Application.objects.get(pk=submitted[0].id).status, 'verified')
+
+    def test_commission_queue_paginates_filtered_results_and_can_preview_all_pending(self):
+        commission, _ = self._web_login('komisja@demo.local')
+        query = '?q=%40demo.local&mode=S'
+        path = '/komisja/weryfikacja' + query
+        matching = Application.objects.filter(
+            offer__campaign=services.current_campaign(), offer__mode='S',
+            candidate__email__icontains='@demo.local',
+        ).exclude(status=Application.Status.DRAFT)
+        expected = list(matching.order_by('-created_at', '-id').values_list('id', flat=True)[50:100])
+        first = commission.get(path)
+        self.assertEqual(len(first.context['apps']), 50)
+        self.assertContains(first, 'Podgląd wszystkich oczekujących')
+        second = commission.get(path + '&page=2', HTTP_HX_REQUEST='true')
+        self.assertEqual([app['id'] for app in second.context['apps']], expected)
+        self.assertNotContains(second, '<!DOCTYPE html>')
+
+        pending = matching.filter(status=Application.Status.SUBMITTED).order_by('id')
+        payload = {'operation': 'verify', 'selection': 'all-filtered'}
+        preview = commission.post('/komisja/zbiorczo' + query, payload)
+        self.assertEqual(preview.context['ids'], list(pending.values_list('id', flat=True)))
+        self.assertGreater(preview.context['selected_count'], 1)
+        self.assertIsNone(preview.context['result'])
+        with patch.object(services, 'BATCH_OPERATION_LIMIT', 1):
+            rejected = commission.post('/komisja/zbiorczo' + query, payload)
+        self.assertRedirects(rejected, '/komisja/weryfikacja?q=%40demo.local&status=&mode=S',
+                             fetch_redirect_response=False)
 
     def test_admin_rescue_actions_revoke_web_sessions_and_audit(self):
         web_client, resp = self._web_login('kandydat@demo.local')
@@ -467,7 +705,8 @@ class WebPortalTests(TestCase):
         bad_demo = guest.post('/logowanie', {'demo_account': 'admin@demo.local'})
         self.assertEqual(bad_demo.status_code, 200)
         self.assertNotIn(COOKIE_NAME, guest.cookies)
-        ok_demo = guest.post('/logowanie', {'demo_account': 'kandydat@demo.local', 'next': '//evil.example/phish'})
+        with patch('web.views_public.demo_password_value', return_value=self.demo_pw):
+            ok_demo = guest.post('/logowanie', {'demo_account': 'kandydat@demo.local', 'next': '//evil.example/phish'})
         self.assertEqual(ok_demo.status_code, 302)
         self.assertEqual(ok_demo['Location'], '/pulpit')
 

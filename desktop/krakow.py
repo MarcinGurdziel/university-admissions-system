@@ -26,9 +26,9 @@ def place_credit(place, fallback_credits):
         return None
     parts = []
     if author:
-        parts.append(f'<a style="color:#53667E;" href="{escape(src)}">{escape(author)}</a>' if src else escape(author))
+        parts.append(f'<a href="{escape(src)}">{escape(author)}</a>' if src else escape(author))
     if lic:
-        parts.append(f'<a style="color:#53667E;" href="{escape(lic_url)}">{escape(lic)}</a>' if lic_url else escape(lic))
+        parts.append(f'<a href="{escape(lic_url)}">{escape(lic)}</a>' if lic_url else escape(lic))
     item = label('', 10, MUTED, wrap=True)
     item.setTextFormat(Qt.TextFormat.RichText)
     item.setText(' · '.join(parts))
@@ -78,11 +78,7 @@ def show_krakow(content, krakow_data=None, *, client=None, admin_host=None):
         from .cms_dialogs import open_guide_links_dialog, open_hero_edit_dialog, open_krakow_place_dialog
         bar = QFrame()
         bar.setObjectName('cmsBar')
-        bar.setStyleSheet(
-            'QFrame#cmsBar { background:#EAF2FA; border:1px solid #C1D7EE; border-radius:11px; }'
-            if editing else
-            'QFrame#cmsBar { background:#F6F9FD; border:1px solid #E1EAF4; border-radius:11px; }'
-        )
+        bar.setProperty('editing', editing)
         bar_row = box(bar, horizontal=True, margins=10, spacing=8)
         bar_row.addWidget(chip('TRYB EDYCJI AKTYWNY' if editing else 'PODGLĄD PORTALU · POZNAJ KRAKÓW',
                                NAVY if editing else MUTED, '#D8E8FA' if editing else '#EAEFF5'))

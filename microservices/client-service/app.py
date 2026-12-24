@@ -4,6 +4,7 @@ Komunikuje się wyłącznie z pk-api-gateway przez HTTP/JSON (/api/* oraz /event
 Nie importuje Django ORM ani modeli domeny i nigdy nie otrzymuje poświadczeń bazy danych.
 Renderuje responsywne strony HTML w identyfikacji PK dla gości, kandydatów i komisji.
 """
+from datetime import datetime
 from html import escape
 from http import HTTPStatus
 from http.cookiejar import DefaultCookiePolicy
@@ -13,6 +14,7 @@ import os
 from pathlib import Path
 import secrets
 from urllib.parse import parse_qs
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import requests
 
@@ -39,6 +41,54 @@ def _safe_next(target, default='/pulpit'):
     if raw.startswith('/') and not raw.startswith('//') and '\\' not in raw and '\r' not in raw and '\n' not in raw:
         return raw
     return default
+
+
+def _offer_group(offer):
+    return offer.get('program_id') or (offer['faculty'], offer['name']), offer['degree']
+
+
+def _offer_variants(offers, selected=None):
+    html = []
+    for offer in sorted(offers, key=lambda row: (row['mode'] != 'S', row['id'])):
+        tuition = f' · {_esc(offer["tuition_per_semester"])} zł/sem.' if offer.get('tuition_per_semester') else ''
+        label = _esc(offer['mode_label']) + tuition
+        if offer['id'] == selected:
+            html.append(f'<span class="chip chip-info offer-mode-selected">{label}</span>')
+        else:
+            html.append(f'<a class="btn btn-secondary btn-sm" href="/kierunki/{int(offer["id"])}">{label} →</a>')
+    return ''.join(html)
+
+
+def _application_deadline(value):
+    if not value:
+        return ''
+    try:
+        date = datetime.fromisoformat(value)
+    except ValueError:
+        return ''
+    try:
+        date = date.astimezone(ZoneInfo('Europe/Warsaw'))
+    except ZoneInfoNotFoundError:
+        return date.strftime('%d.%m.%Y %H:%M %Z')
+    return date.strftime('%d.%m.%Y %H:%M')
+
+
+def _related_offers_section(offers):
+    if not offers:
+        return ''
+    cards = []
+    for offer in offers:
+        reason = offer['reason']
+        if offer['shared']:
+            reason += ' · ' + ', '.join(offer['shared'])
+        cards.append(
+            f'<a class="alternative-card" href="/kierunki/{int(offer["id"])}" style="--faculty-color:{_esc(offer["color"])};">'
+            f'<strong>{_esc(offer["name"])} →</strong><span>{_esc(offer["faculty"])} · {_esc(offer["mode_label"])}</span>'
+            f'<span>{_esc(reason)}</span><small>{_esc(offer["registration"])}</small></a>'
+        )
+    return ('<section class="card alternatives" id="pokrewne-kierunki" aria-labelledby="pokrewne-kierunki-title">'
+            '<h2 class="card-title" id="pokrewne-kierunki-title">Pokrewne kierunki</h2>'
+            f'<div class="alternatives-grid">{"".join(cards)}</div></section>')
 
 
 class WebClientApp:
@@ -101,12 +151,14 @@ class WebClientApp:
 
     def _html(self, start_response, title, body_html, *, active='', user=None, csrf='', status_code=200, extra_headers=None, clock_label=''):
         role = (user or {}).get('role', '')
+        theme = 'dark' if (user or {}).get('theme') == 'dark' else 'light'
         if role == 'commission':
             primary_nav = [
                 ('commission_dash', '/komisja/pulpit', 'Pulpit komisji'),
                 ('commission_review', '/komisja/weryfikacja', 'Weryfikacja zgłoszeń'),
                 ('commission_offers', '/komisja/kierunki', 'Kierunki i listy'),
                 ('commission_ranking', '/komisja/ranking', 'Ranking na żywo'),
+                ('commission_support', '/komisja/rozmowy', 'Rozmowy z kandydatami'),
                 ('timeline', '/harmonogram', 'Harmonogram'),
                 ('thresholds', '/progi', 'Progi rekrutacyjne'),
                 ('commission_housing', '/komisja/akademiki', 'Akademiki'),
@@ -121,12 +173,14 @@ class WebClientApp:
                 ('profile', '/profil', 'Mój profil'),
                 ('housing', '/akademiki', 'Akademiki'),
                 ('notifications', '/powiadomienia', 'Powiadomienia'),
+                ('faq', '/faq', 'FAQ i kontakt'),
             ]
         else:
             primary_nav = [
                 ('catalog', '/kierunki', 'Kierunki studiów'),
                 ('timeline', '/harmonogram', 'Harmonogram'),
                 ('thresholds', '/progi', 'Progi rekrutacyjne'),
+                ('faq', '/faq', 'FAQ i kontakt'),
             ]
         discover_nav = [
             ('discover', '/', 'Odkryj PK'),
@@ -134,9 +188,12 @@ class WebClientApp:
             ('campus', '/zycie-na-pk', 'Życie na PK'),
             ('krakow', '/krakow', 'Poznaj Kraków'),
         ]
+        unread = int((user or {}).get('unread_notifications', 0))
+        nav_badge = (f'<span id="nav-unread-badge" class="nav-count" title="Nieprzeczytane powiadomienia: {unread}"'
+                     f'{"" if unread else " hidden"}>{unread}</span>')
         nav_primary = ''.join(
-            f'<a class="nav-link{" active" if k == active else ""}" href="{href}">{_esc(lbl)}</a>'
-            for k, href, lbl in primary_nav
+            f'<a class="nav-link{" active" if k == active else ""}" href="{href}">{_esc(lbl)}'
+            f'{nav_badge if k == "notifications" else ""}</a>' for k, href, lbl in primary_nav
         )
         nav_discover = ''.join(
             f'<a class="nav-link{" active" if k == active else ""}" href="{href}">{_esc(lbl)}</a>'
@@ -146,59 +203,83 @@ class WebClientApp:
             uname = _esc(f"{user.get('first_name', '')} {user.get('last_name', '')}".strip() or user.get('email', ''))
             role_lbl = _esc(user.get('role_label', ''))
             top_auth = (
-                f'<a class="chip chip-muted" href="/bezpieczenstwo" title="Ustawienia bezpieczeństwa i 2FA">{uname} · {role_lbl}</a>'
+                f'<a class="btn btn-secondary btn-sm" href="/bezpieczenstwo" aria-label="Ustawienia konta">'
+                f'<span class="client-account-name">{uname} · {role_lbl}</span><span class="client-account-short">Konto</span></a>'
                 f'<form method="post" action="/wyloguj" style="display:inline;margin:0;">'
                 f'<input type="hidden" name="csrf" value="{_esc(csrf)}">'
                 f'<button type="submit" class="btn btn-secondary btn-sm">Wyloguj</button></form>'
             )
         else:
             top_auth = (
-                '<a class="btn btn-secondary btn-sm" href="/rejestracja">Załóż konto</a>'
+                '<a class="btn btn-secondary btn-sm guest-register-btn" href="/rejestracja">Załóż konto</a>'
                 '<a class="btn btn-sm" href="/logowanie">Zaloguj się</a>'
             )
         top_left = (
-            f'<span class="chip" style="background:#eef4fc;color:#003571;">Czas naboru: {_esc(clock_label)}</span>'
+            f'<span class="chip client-clock">Czas naboru: {_esc(clock_label)}</span>'
             if clock_label
-            else '<span class="chip" style="background:#eef4fc;color:#003571;">Rekrutacja PK · Portal webowy</span>'
+            else '<span class="chip client-clock">Rekrutacja PK</span>'
         )
+        sync = (f'<div hx-get="/sync?rev={(user or {}).get("workspace_revision", 0)}&amp;unread={unread}"'
+                ' hx-trigger="every 5s" hx-swap="outerHTML" data-background-poll></div>') if role == 'candidate' else ''
 
         page = f"""<!doctype html>
-<html lang="pl">
+<html lang="pl" data-theme="{theme}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>{_esc(title)} · Rekrutacja PK</title>
   <link rel="stylesheet" href="/static/web/css/app.css">
+  <script defer src="/static/web/vendor/htmx.min.js"></script>
 </head>
 <body>
 <div class="app-shell">
-  <aside class="sidebar">
-    <a class="brand" href="/">
+  <aside class="sidebar" id="client-sidebar" aria-label="Nawigacja główna">
+    <a class="sidebar-brand" href="/">
       <img src="/assets/pk.png" alt="PK" style="width:40px;height:40px;object-fit:contain;background:#fff;border-radius:8px;padding:4px;">
       <div><div style="font-weight:700;color:#fff;">Politechnika</div><div style="font-size:12px;color:#b8cfe9;">Krakowska</div></div>
     </a>
     <nav class="nav-group">
-      <div class="nav-heading">REKRUTACJA</div>
+      <div class="sidebar-section">Rekrutacja</div>
       {nav_primary}
     </nav>
     <nav class="nav-group">
-      <div class="nav-heading">POZNAJ UCZELNIĘ</div>
+      <div class="sidebar-section">Poznaj uczelnię</div>
       {nav_discover}
     </nav>
     <div style="margin-top:auto;padding:12px;font-size:11px;color:#8faad0;">
       Portal kliencki · v{_esc(VERSION)} · {_esc(self.tenant_id)}
     </div>
   </aside>
-  <div class="main-col">
-    <header class="topbar" style="display:flex;align-items:center;justify-content:space-between;padding:10px 24px;background:#fff;border-bottom:1px solid #e1e8f2;">
-      {top_left}
-      <div style="display:flex;align-items:center;gap:10px;">{top_auth}</div>
+  <div class="sidebar-backdrop" id="client-nav-shade"></div>
+  <div class="main-area">
+    <header class="topbar client-topbar">
+      <div class="topbar-left"><button class="mobile-toggle" id="client-nav-button" type="button" aria-controls="client-sidebar" aria-expanded="false" aria-label="Otwórz menu">☰</button>{top_left}</div>
+      <div class="topbar-right">{top_auth}</div>
     </header>
-    <main class="page-content" style="padding:24px;max-width:1240px;width:100%;margin:0 auto;">
+    {sync}
+    <main class="page-wrap">
       {body_html}
     </main>
   </div>
 </div>
+<script>
+  const nav = document.getElementById('client-nav-button');
+  const sidebar = document.getElementById('client-sidebar');
+  const shade = document.getElementById('client-nav-shade');
+  function showMenu(open) {{
+    sidebar.classList.toggle('open', open);
+    shade.classList.toggle('open', open);
+    nav.setAttribute('aria-expanded', open);
+  }}
+  nav.addEventListener('click', () => showMenu(!sidebar.classList.contains('open')));
+  shade.addEventListener('click', () => showMenu(false));
+  document.addEventListener('keydown', (event) => {{
+    if (event.key === 'Escape' && sidebar.classList.contains('open')) {{
+      showMenu(false);
+      nav.focus();
+    }}
+  }});
+</script>
 </body>
 </html>"""
         hdrs = list(extra_headers or [])
@@ -220,12 +301,14 @@ class WebClientApp:
         raw = environ['wsgi.input'].read(min(max(length, 0), 256 * 1024)).decode('utf-8', errors='replace')
         return {k: v[0] for k, v in parse_qs(raw, keep_blank_values=True).items()}
 
-    def _current_user(self, token, req_id=''):
+    def _current_user(self, token, req_id='', *, include_workspace=False):
         if not token:
             return None, None
-        code, ws = self._api('GET', '/api/workspace', token=token, req_id=req_id)
+        params = None if include_workspace else {'view': 'session'}
+        code, ws = self._api('GET', '/api/workspace', token=token, params=params, req_id=req_id)
         if code == 200 and isinstance(ws, dict) and ws.get('user'):
-            return ws['user'], ws
+            return dict(ws['user'], unread_notifications=ws.get('unread_notifications', 0),
+                        workspace_revision=ws.get('revision', 0)), ws
         return None, None
 
     def _cookie_header(self, name, value, *, secure=False, httponly=True, max_age=14400):
@@ -307,17 +390,21 @@ class WebClientApp:
                 and (not mode or o['mode'] == mode)
                 and (not fac or o['faculty'] == fac or fac in (o.get('partners') or []))
             ]
-            cards = ''.join(
-                f'<article class="prog-card" style="border-top:4px solid {_esc(o["color"])};"><div class="prog-body">'
-                f'<div class="btn-row"><span class="chip">{_esc(o["faculty"])}</span>'
-                f'<span class="chip chip-muted">{_esc(o["degree_label"])} · {_esc(o["mode_label"])}</span></div>'
-                f'<h3 class="prog-name">{_esc(o["name"])}</h3>'
-                f'<p class="prog-desc">{_esc(o["description"])}</p>'
-                f'<div style="font-size:12px;color:#55667C;margin-bottom:10px;">Limit: {_esc(o["capacity"])} · Min.: {_esc(o["minimum"])}'
-                + (f' · Czesne: {_esc(o["tuition_per_semester"])} zł/sem.' if o.get('tuition_per_semester') else ' · Bezpłatne')
-                + f'</div><a class="btn btn-secondary btn-sm" href="/kierunki/{int(o["id"])}">Poznaj kierunek →</a></div></article>'
-                for o in filtered
-            )
+            groups = {}
+            for offer in filtered:
+                groups.setdefault(_offer_group(offer), []).append(offer)
+            cards = []
+            for variants in groups.values():
+                offer = variants[0]
+                cards.append(
+                    f'<article class="prog-card faculty-accent" style="--faculty-color:{_esc(offer["color"])};'
+                    'border-top:4px solid var(--faculty-color);"><div class="prog-body">'
+                    f'<div class="btn-row"><span class="chip faculty-tint">{_esc(offer["faculty"])}</span>'
+                    f'<span class="chip chip-muted">{_esc(offer["degree_label"])}</span></div>'
+                    f'<h3 class="prog-name">{_esc(offer["name"])}</h3><p class="prog-desc">{_esc(offer["description"])}</p>'
+                    f'<div class="btn-row">{_offer_variants(variants)}</div></div></article>'
+                )
+            cards_html = ''.join(cards)
             deg_opts = ''.join(
                 f'<option value="{k}"{" selected" if deg == k else ""}>{lbl}</option>'
                 for k, lbl in [('', 'Wszystkie stopnie'), *DEGREE_LABELS.items()]
@@ -326,19 +413,26 @@ class WebClientApp:
                 f'<option value="{k}"{" selected" if mode == k else ""}>{lbl}</option>'
                 for k, lbl in [('', 'Każdy tryb'), *MODE_LABELS.items()]
             )
+            faculties = sorted({(o['faculty'], o['faculty_name']) for o in offers})
+            faculty_opts = ''.join(
+                f'<option value="{_esc(k)}"{" selected" if fac == k else ""}>{_esc(lbl)}</option>'
+                for k, lbl in [('', 'Wszystkie wydziały'), *faculties]
+            )
             body = (
-                f'<h1>Kierunki studiów</h1><p class="page-desc">Dane pobierane na żywo przez API Gateway (wariantów: {len(filtered)}).</p>'
-                f'<form method="get" action="/kierunki" class="card" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">'
-                f'<input name="q" value="{_esc(q)}" placeholder="Szukaj kierunku…" style="flex:2;min-width:180px;">'
-                f'<select name="degree">{deg_opts}</select><select name="mode">{mode_opts}</select>'
+                f'<h1>Kierunki studiów</h1><p class="page-desc">Pasujące pozycje: {len(groups)} · Tryby: {len(filtered)}</p>'
+                f'<form method="get" action="/kierunki" class="card filter-bar">'
+                f'<input name="q" class="inline-input" aria-label="Szukaj kierunku" value="{_esc(q)}" placeholder="Szukaj kierunku…">'
+                f'<select class="inline-input" name="degree" aria-label="Stopień">{deg_opts}</select>'
+                f'<select class="inline-input" name="mode" aria-label="Tryb">{mode_opts}</select>'
+                f'<select class="inline-input" name="faculty" aria-label="Wydział">{faculty_opts}</select>'
                 f'<button type="submit" class="btn btn-sm">Filtruj</button></form>'
-                f'<div class="grid-2">{cards or "<div class=card>Brak kierunków spełniających kryteria.</div>"}</div>'
+                f'<div class="grid-2">{cards_html or "<div class=card>Brak kierunków spełniających kryteria.</div>"}</div>'
             )
             return self._html(start_response, 'Kierunki studiów', body, active='catalog', user=user, csrf=csrf, extra_headers=extra_hdrs)
 
         if path.startswith('/kierunki/') and path.split('/')[-1].isdigit():
             offer_id = int(path.split('/')[-1])
-            user, _ = self._current_user(token, req_id)
+            user, workspace = self._current_user(token, req_id, include_workspace=True)
             code, offers = self._api('GET', '/api/catalog', req_id=req_id)
             offer = next((o for o in (offers if isinstance(offers, list) else []) if o['id'] == offer_id), None)
             if code != 200 or not offer:
@@ -346,42 +440,76 @@ class WebClientApp:
                                   active='catalog', user=user, csrf=csrf, status_code=404, extra_headers=extra_hdrs)
             story = offer.get('story') or {}
             apply_box = ''
-            if user and user.get('role') == 'candidate' and offer.get('open'):
+            existing = next((a['id'] for a in (workspace or {}).get('applications', []) if a.get('offer_id') == offer_id), None)
+            if user and user.get('role') == 'candidate' and existing:
+                apply_box = f'<a class="btn btn-white" href="/zgloszenia/{int(existing)}">Otwórz moje zgłoszenie →</a>'
+            elif user and user.get('role') == 'candidate' and offer.get('open'):
                 apply_box = (
                     f'<form method="post" action="/zgloszenia/utworz/{offer_id}">'
                     f'<input type="hidden" name="csrf" value="{_esc(csrf)}">'
-                    f'<button type="submit" class="btn">Utwórz zgłoszenie na tę ofertę →</button></form>'
+                    '<button type="submit" class="btn btn-white">Utwórz zgłoszenie →</button></form>'
                 )
-            elif not user:
-                apply_box = '<a class="btn" href="/logowanie">Zaloguj się, aby złożyć zgłoszenie</a>'
+            elif not user and offer.get('open'):
+                apply_box = f'<a class="btn btn-white" href="/logowanie?next=/kierunki/{offer_id}">Zaloguj się, aby złożyć zgłoszenie →</a>'
+            end = _application_deadline(offer.get('application_end'))
+            deadline = ('Zapisy do ' + end if end else 'Zapisy otwarte') if offer.get('open') else 'Zapisy zamknięte'
+            variants = [o for o in offers if _offer_group(o) == _offer_group(offer)]
+            other_modes = f'<div class="card card-tight"><div class="btn-row">{_offer_variants(variants, offer_id)}</div></div>' if len(variants) > 1 else ''
+            _, editorial = self._api('GET', '/api/editorial', req_id=req_id)
+            links = (editorial.get('discover') or {}).get('links', {})
+            syllabus = _esc(_safe_url(links.get('syllabus_url'), 'https://sylabus.pk.edu.pl/'))
+            subjects = ', '.join(offer.get('subjects') or [])
+            professions = ', '.join(offer.get('professions') or [])
+            if offer['degree'] == 'I':
+                rules = '<p>Wskaźnik uwzględnia wyniki matury lub dopuszczone kwalifikacje zawodowe.</p>'
+                if subjects:
+                    rules += f'<p><strong>Przedmioty rozszerzone</strong> · {_esc(subjects)}</p>'
+                if professions:
+                    rules += f'<p><strong>Kwalifikacje zawodowe</strong> · {_esc(professions)}</p>'
+            elif offer['degree'] == 'II':
+                rules = '<p>O kwalifikacji decyduje średnia ocen ze studiów I stopnia. Wymagany jest dyplom.</p>'
+            else:
+                rules = '<p>O kwalifikacji decyduje kolejność złożenia kompletnego zgłoszenia i dyplom co najmniej I stopnia.</p>'
             tuition_txt = f"{_esc(offer['tuition_per_semester'])} zł / semestr" if offer.get('tuition_per_semester') else 'Bezpłatne'
+            related_code, related_offers = self._api('GET', f'/api/catalog/{offer_id}/related', token=token if user else '', req_id=req_id)
+            related_section = _related_offers_section(related_offers) if related_code == 200 and isinstance(related_offers, list) else ''
+            related_link = '<a class="offer-related-link" href="#pokrewne-kierunki">Pokrewne kierunki ↓</a>' if related_section else ''
             body = (
-                f'<div style="margin-bottom:12px;"><a class="btn btn-secondary btn-sm" href="/kierunki">← Wróć do katalogu</a></div>'
-                f'<section class="hero" style="min-height:190px;"><div class="hero-bg" style="background-image:url(\'{_esc(_safe_url(offer.get("image_url"), "/assets/kampus-pk.jpg"))}\');"></div>'
-                f'<div class="hero-overlay"></div><div class="hero-content"><h1>{_esc(offer["name"])}</h1>'
-                f'<p>{_esc(offer["faculty_name"])} · {_esc(offer["degree_label"])} · {_esc(offer["mode_label"])}</p></div></section>'
-                f'<div class="grid-2" style="margin-top:16px;">'
+                '<a class="back-link" href="/kierunki">← Katalog kierunków</a>'
+                f'<section class="hero offer-hero" style="--offer-accent:{_esc(offer["color"])};">'
+                f'<div class="hero-bg" style="background-image:url(\'{_esc(_safe_url(offer.get("image_url"), "/assets/kampus-pk.jpg"))}\');"></div>'
+                f'<div class="hero-overlay"></div><div class="hero-content"><div class="offer-faculty">{_esc(offer["faculty_name"])}</div>'
+                f'<h1>{_esc(offer["name"])}</h1><p class="offer-mode">{_esc(offer["degree_label"])} · {_esc(offer["mode_label"])}</p>'
+                f'<div class="offer-primary">{apply_box}<span class="offer-deadline">{_esc(deadline)}</span>{related_link}</div></div></section>'
+                f'{other_modes}<div class="grid-2">'
                 f'<div class="card"><h2 class="card-title">Parametry oferty</h2>'
                 f'<p>{_esc(offer["description"])}</p>'
-                f'<p><strong>Limit:</strong> {_esc(offer["capacity"])} · <strong>Minimum:</strong> {_esc(offer["minimum"])} · <strong>Opłata:</strong> {_esc(offer["fee"])} zł · <strong>Czesne:</strong> {tuition_txt}</p>'
-                f'{apply_box}</div>'
-                f'<div class="card"><h2 class="card-title">O kierunku</h2>'
+                f'<p><strong>Limit</strong> {_esc(offer["capacity"])} · <strong>Minimum</strong> {_esc(offer["minimum"])} · <strong>Opłata</strong> {_esc(offer["fee"])} zł · <strong>Czesne</strong> {tuition_txt}</p>'
+                f'<h3>Zasady rekrutacji</h3>{rules}'
+                f'<a class="btn btn-secondary btn-sm" href="{syllabus}" target="_blank" rel="noopener noreferrer">Sylabusy PK ↗</a></div>'
+                '<div class="card"><h2 class="card-title">O kierunku</h2>'
                 f'<p>{_esc(story.get("lead", ""))}</p>'
                 f'<p><strong>Przykładowy projekt:</strong> {_esc(story.get("project", "—"))}</p>'
-                f'<p><strong>Kariera:</strong> {_esc(story.get("career", "—"))}</p></div></div>'
+                f'<p><strong>Kariera:</strong> {_esc(story.get("career", "—"))}</p></div></div>{related_section}'
             )
             return self._html(start_response, offer['name'], body, active='catalog', user=user, csrf=csrf, extra_headers=extra_hdrs)
 
         if path == '/progi':
             user, _ = self._current_user(token, req_id)
             code, rows = self._api('GET', '/api/thresholds', req_id=req_id)
+            if code != 200 or not isinstance(rows, list):
+                return self._html(start_response, 'Progi rekrutacyjne',
+                                  '<div class="card"><p>Progi są chwilowo niedostępne.</p></div>',
+                                  active='thresholds', user=user, csrf=csrf, status_code=503, extra_headers=extra_hdrs)
             table_rows = ''.join(
-                f'<tr><td>{_esc(r["name"])}</td><td>{_esc(r["faculty"])}</td><td>{_esc(r["degree_label"])}</td>'
-                f'<td>{_esc(r["mode_label"])}</td><td>{_esc(", ".join(str(x) for x in (r.get("rounds") or ["-"])))}</td></tr>'
-                for r in (rows if isinstance(rows, list) else [])
+                f'<tr><td>{_esc(r["name"])}</td><td>{_esc(r["faculty"])}</td>'
+                f'<td>{_esc(DEGREE_LABELS.get(r["degree"], r["degree"]))}</td>'
+                f'<td>{_esc(r["mode_label"])}</td>'
+                f'<td>{_esc(", ".join(value["label"] for value in r["values"]) or "—")}</td></tr>'
+                for r in rows
             )
             body = (
-                '<h1>Progi rekrutacyjne</h1><div class="card"><table class="data-table"><thead>'
+                '<h1>Progi rekrutacyjne</h1><div class="table-wrap"><table class="data-table"><thead>'
                 '<tr><th>Kierunek</th><th>Wydział</th><th>Stopień</th><th>Tryb</th><th>Progi tur</th></tr></thead>'
                 f'<tbody>{table_rows}</tbody></table></div>'
             )
@@ -397,7 +525,7 @@ class WebClientApp:
                 + f'<span class="chip">{_esc(p["faculty"])}</span> <span class="chip chip-muted">{_esc(p["program"])}</span>'
                 f'<h3 class="card-title" style="margin-top:8px;">{_esc(p["name"])}</h3>'
                 f'<p class="card-subtitle">{_esc(p["bio"])}</p>'
-                f'<div style="font-size:12px;color:#003571;">Tematy: {_esc(", ".join(p.get("themes") or []))}</div></div>'
+                f'<div style="font-size:12px;color:var(--pk-royal);">Tematy: {_esc(", ".join(p.get("themes") or []))}</div></div>'
                 for p in (people or [])
             )
             body = f'<h1>Poznaj wykładowców</h1><div class="grid-3">{cards}</div>'
@@ -492,25 +620,31 @@ class WebClientApp:
             return self._redirect(start_response, '/logowanie', hdrs)
 
         if path == '/pulpit':
-            user, ws = self._current_user(token, req_id)
+            user, ws = self._current_user(token, req_id, include_workspace=True)
             if not user:
                 return self._redirect(start_response, '/logowanie', extra_hdrs)
             if user.get('role') == 'commission':
                 return self._redirect(start_response, '/komisja/pulpit', extra_hdrs)
             apps = ws.get('applications') or []
-            apps_html = ''.join(
-                f'<tr><td><a href="/zgloszenia/{int(a["id"])}">{_esc(a["name"])}</a></td><td>{_esc(a["degree"])} · {_esc(a["mode"])}</td>'
-                f'<td><span class="chip">{_esc(a["status_label"])}</span></td></tr>'
-                if a.get('id') is not None else
-                f'<tr><td>{_esc(a["name"])}</td><td>{_esc(a["degree"])} · {_esc(a["mode"])}</td>'
-                f'<td><span class="chip">{_esc(a["status_label"])}</span></td></tr>'
-                for a in apps[:20]
-            )
+            application_rows = []
+            for app in apps[:20]:
+                name = _esc(app['name'])
+                status = f'<span class="chip">{_esc(app["status_label"])}</span>'
+                if app.get('id') is not None:
+                    link = f'/zgloszenia/{int(app["id"])}'
+                    name = f'<a href="{link}">{name}</a>'
+                    if app.get('needs_next_steps'):
+                        status += f'<a href="{link}#co-dalej">Co możesz teraz zrobić →</a>'
+                application_rows.append(
+                    f'<tr><td>{name}</td><td>{_esc(app["degree"])} · {_esc(app["mode"])}</td>'
+                    f'<td><div class="btn-row">{status}</div></td></tr>'
+                )
+            apps_html = ''.join(application_rows)
             ev_code, ev_data = self._api('GET', '/events/recent', token=token, params={'limit': '5'}, req_id=req_id)
             events_list = (ev_data or {}).get('events', []) if ev_code == 200 and isinstance(ev_data, dict) else []
             ev_html = ''.join(
-                f'<li style="padding:6px 0;border-bottom:1px solid #eef2f7;"><strong>{_esc(ev["event_type"])}</strong> '
-                f'<span style="color:#55667C;font-size:12px;">({_esc(ev["topic"])} · {_esc(ev.get("latency_ms", 0))} ms)</span></li>'
+                f'<li style="padding:6px 0;border-bottom:1px solid var(--pk-divider);"><strong>{_esc(ev["event_type"])}</strong> '
+                f'<span style="color:var(--pk-muted);font-size:12px;">({_esc(ev["topic"])} · {_esc(ev.get("latency_ms", 0))} ms)</span></li>'
                 for ev in events_list
             )
             clock_label = str(((ws or {}).get('campaign') or {}).get('now_label') or '')
@@ -538,8 +672,11 @@ class WebClientApp:
                 return self._send(start_response, 403, b'Invalid CSRF token', 'text/plain; charset=utf-8')
             oid = path.split('/')[-1]
             if token and oid.isdigit():
-                self._api('POST', '/api/action', token=token, payload={'action': 'create_application', 'offer_id': int(oid)}, req_id=req_id)
-            return self._redirect(start_response, '/pulpit', extra_hdrs)
+                code, result = self._api('POST', '/api/action', token=token, payload={'action': 'create_application', 'offer_id': int(oid)}, req_id=req_id)
+                if code == 200 and isinstance(result, dict) and type(result.get('id')) is int:
+                    return self._redirect(start_response, f'/zgloszenia/{result["id"]}', extra_hdrs)
+                return self._redirect(start_response, f'/kierunki/{int(oid)}', extra_hdrs)
+            return self._redirect(start_response, '/kierunki', extra_hdrs)
 
         return self._html(start_response, '404', '<div class="card"><h1>404 — Nie znaleziono strony</h1><a class="btn btn-secondary" href="/">Strona główna</a></div>',
                           csrf=csrf, status_code=404, extra_headers=extra_hdrs)

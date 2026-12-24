@@ -2,17 +2,18 @@
 {% load pk_icons %}
 {% block title %}Pulpit kandydata{% endblock %}
 {% block content %}
-<div class="page-header">
+<header class="candidate-welcome">
   <div>
-    <h1 class="page-title">Dzień dobry, {{ web_user.first_name }}</h1>
-    <p class="page-desc">Twój nabór na Politechnikę Krakowską — najważniejsze terminy, status zgłoszeń i materiały studenckie.</p>
+    <h1>Dzień dobry, {{ web_user.first_name }}</h1>
+    {% if next_deadline %}<p>Najbliższy termin zamknięcia zapisów · {{ next_deadline }}</p>{% endif %}
+    <a class="btn btn-white" href="/kierunki">Odkryj kierunki studiów →</a>
   </div>
-</div>
+</header>
 
 <div class="grid-2">
-  <div class="card" style="display:flex; flex-direction:column;">
+  <div class="card candidate-next">
     <h2 class="card-title">Twój następny krok</h2>
-    {% if need_profile %}
+    {% if need_profile and not pending.needs_next_steps %}
       <p style="font-size:15px; font-weight:700; color:var(--pk-navy); margin:4px 0 8px;">Uzupełnij dane i zdjęcie, aby złożyć zgłoszenie.</p>
       <p class="card-subtitle" style="flex:1;">W „Moim profilu” zapisz PESEL, telefon, adres, wyniki matury/dyplomu oraz zdjęcie profilowe.</p>
       <div><a class="btn" href="/profil">Uzupełnij profil →</a></div>
@@ -24,36 +25,39 @@
         {% elif pending.can_oath %}Możesz teraz złożyć ślubowanie i obejrzeć legitymację.
         {% else %}{{ pending.status_help }}{% endif %}
       </p>
-      <div><a class="btn" href="/zgloszenia/{{ pending.id }}">Otwórz zgłoszenie →</a></div>
+      <div>
+        {% if pending.needs_next_steps %}
+          <a class="btn" href="/zgloszenia/{{ pending.id }}#co-dalej">Co możesz teraz zrobić →</a>
+        {% else %}
+          <a class="btn" href="/zgloszenia/{{ pending.id }}">Otwórz zgłoszenie →</a>
+        {% endif %}
+      </div>
     {% else %}
       <p style="font-size:15px; font-weight:700; color:var(--pk-navy); margin:4px 0 8px;">Wybierz kierunek studiów</p>
       <p class="card-subtitle" style="flex:1;">Przejrzyj ofertę ośmiu wydziałów, sprawdź zasady rekrutacji i utwórz pierwsze zgłoszenie.</p>
-      <div><a class="btn" href="/kierunki">Poznaj kierunki →</a></div>
     {% endif %}
   </div>
 
   <div class="card" style="display:flex; flex-direction:column;">
     <h2 class="card-title">Terminy i sprawy studenckie</h2>
-    {% if housing.published %}
+    {% if housing_published %}
       <p class="card-subtitle" style="flex:1;">Wyniki naboru i przydziału akademików są już dostępne.</p>
-    {% elif next_deadline %}
-      <div class="field-hint">Najbliższe zamknięcie zapisów</div>
-      <div style="font-size:18px; font-weight:700; color:var(--pk-navy); margin:4px 0 14px; flex:1;">{{ next_deadline }}</div>
     {% else %}
-      <p class="card-subtitle" style="flex:1;">Sprawdź pełny harmonogram tur i publikacji wyników.</p>
+      <p class="card-subtitle" style="flex:1;">Sprawdź daty tur, publikacji i potwierdzania miejsc.</p>
     {% endif %}
     <div class="dashboard-shortcuts">
       <a class="btn btn-secondary btn-sm" href="/harmonogram">Harmonogram</a>
       <a class="btn btn-secondary btn-sm" href="/akademiki">
-        Akademiki{% if housing.request %} · {{ housing.request.label }}{% endif %}
+        Akademiki{% if housing_request %} · {{ housing_request.get_status_display }}{% endif %}
       </a>
       <a class="btn btn-secondary btn-sm" href="/zgloszenia">Zgłoszenia ({{ apps_count }})</a>
+      <a class="btn btn-secondary btn-sm" href="/faq">FAQ i kontakt</a>
     </div>
   </div>
 </div>
 
 {% if starting %}
-  <div class="card" style="border-color:#9AD1BF; background:#EFFAF5;">
+  <div class="card" style="border-color:var(--pk-teal-border); background:var(--pk-teal-bg);">
     <span class="chip chip-teal" style="margin-bottom:8px;">
       {% if starting.state == 'launched' %}Kierunek uruchomiony{% else %}Minimum uruchomienia osiągnięte{% endif %}
     </span>
@@ -72,34 +76,33 @@
 
 {{ slides|json_script:"dashboard-slides-json" }}
 
-<div class="grid-2">
-  <div class="card" x-data="dashboardCarousel()" x-init="start()">
+<div class="grid-2 dashboard-bottom">
+  <div class="card" x-data="dashboardCarousel()">
     <div class="card-head-row">
       <h2 class="card-title">Studiuj na Polibudzie</h2>
       <a class="btn btn-secondary btn-sm" href="/krakow">Poznaj Kraków →</a>
     </div>
-    <div class="carousel-stage">
-      <template x-for="(slide, i) in slides" :key="(slide.image || slide.path) + '-' + i">
-        <div class="carousel-slide" :style="i === idx ? 'opacity:1; z-index:2;' : 'opacity:0; z-index:1; pointer-events:none;'">
-          <img :src="slide.url || ('/assets/' + slide.path)" :alt="slide.title">
-        </div>
-      </template>
+    {% with first_slide=slides.0 %}
+    <div class="carousel-stage" x-ref="stage">
+      <img src="{{ first_slide.url }}" alt="{{ first_slide.title }}" :src="current.url" :alt="current.title"
+           loading="lazy" decoding="async">
     </div>
-    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+    <div class="carousel-footer">
       <div style="min-width:0; flex:1;">
-        <div style="font-weight:700; font-size:13.5px; color:var(--pk-navy);" x-text="current.title"></div>
-        <div class="field-hint" x-text="current.credit"></div>
+        <div style="font-weight:700; font-size:13.5px; color:var(--pk-navy);" x-text="current.title">{{ first_slide.title }}</div>
+        <div class="field-hint" x-text="current.credit">{{ first_slide.credit }}</div>
       </div>
-      <div class="btn-row">
+      <div class="btn-row" x-show="slides.length > 1" x-cloak>
         <button type="button" class="btn btn-secondary btn-sm" @click="step(-1)" aria-label="Poprzednie zdjęcie">‹</button>
         <button type="button" class="btn btn-secondary btn-sm" @click="step(1)" aria-label="Następne zdjęcie">›</button>
         <button type="button" class="btn btn-secondary btn-sm" @click="toggle()" x-text="paused ? 'Wznów' : 'Wstrzymaj'"></button>
       </div>
     </div>
+    {% endwith %}
   </div>
 
-  <div style="display:flex; flex-direction:column; gap:16px;">
-    <div class="card" style="margin-bottom:0;">
+  <div class="dashboard-bottom-aside">
+    <div class="card">
       <h2 class="card-title">Życie na Polibudzie</h2>
       <p class="card-subtitle">Podcast PK o studiach, ludziach i projektach.</p>
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px;">
@@ -122,7 +125,7 @@
       </div>
     </div>
 
-    <div class="card" style="margin-bottom:0;">
+    <div class="card dashboard-campus">
       <h2 class="card-title">Przydatne na kampusie</h2>
       <div class="btn-row">
         <a class="btn btn-secondary btn-sm" href="{{ links.campus_map }}" target="_blank" rel="noopener noreferrer">{% nav_icon 'external' 14 %} Mapa kampusów</a>
@@ -139,19 +142,33 @@ function dashboardCarousel() {
   return {
     slides: [],
     idx: 0,
-    paused: false,
+    paused: matchMedia('(prefers-reduced-motion: reduce)').matches,
+    visible: false,
     timer: null,
+    observer: null,
     get current() {
-      return this.slides[this.idx] || { path: 'kampus-pk.jpg', title: '', credit: '' };
+      return this.slides[this.idx];
     },
-    start() {
+    init() {
       this.slides = JSON.parse(document.getElementById('dashboard-slides-json').textContent);
-      this.resetTimer();
+      this.$nextTick(() => {
+        this.observer = new IntersectionObserver(([entry]) => {
+          this.visible = entry.isIntersecting;
+          this.resetTimer();
+        });
+        this.observer.observe(this.$refs.stage);
+      });
+    },
+    destroy() {
+      clearInterval(this.timer);
+      this.observer?.disconnect();
     },
     resetTimer() {
-      if (this.timer) clearInterval(this.timer);
-      if (!this.paused && this.slides.length > 1) {
-        this.timer = setInterval(() => { this.idx = (this.idx + 1) % this.slides.length; }, 7500);
+      clearInterval(this.timer);
+      if (this.visible && !this.paused && this.slides.length > 1) {
+        this.timer = setInterval(() => {
+          if (!document.hidden) this.idx = (this.idx + 1) % this.slides.length;
+        }, 7500);
       }
     },
     step(d) {

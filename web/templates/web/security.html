@@ -1,10 +1,10 @@
 {% extends "web/base.html" %}
-{% block title %}Ustawienia bezpieczeństwa{% endblock %}
+{% block title %}Ustawienia konta{% endblock %}
 {% block content %}
 <div class="page-header">
   <div>
-    <h1 class="page-title">Ustawienia bezpieczeństwa</h1>
-    <p class="page-desc">Weryfikacja dwuetapowa TOTP (Google Authenticator, Aegis, Microsoft Authenticator). Kody działają offline na podstawie zegara urządzenia.</p>
+    <h1 class="page-title">Ustawienia konta</h1>
+    <p class="page-desc">Wygląd portalu, hasło i weryfikacja dwuetapowa.</p>
   </div>
 </div>
 
@@ -13,14 +13,42 @@
 {% endif %}
 
 {% if new_recovery %}
-  <div class="card" style="border-color:#9AD1BF; background:#EFFAF5;">
+  <div class="card" style="border-color:var(--pk-teal-border); background:var(--pk-teal-bg);">
     <h2 class="card-title" style="color:var(--pk-teal);">Weryfikacja dwuetapowa została włączona</h2>
     <p class="card-subtitle">Zapisz nowy jednorazowy kod odzyskiwania na wypadek utraty telefonu:</p>
     <code style="display:block; font-size:17px; font-weight:700; margin-bottom:10px;">{{ new_recovery }}</code>
   </div>
 {% endif %}
 
-<div class="card" style="max-width:680px;">
+<section class="card" id="wyglad">
+  <h2 class="card-title">Wygląd</h2>
+  <p class="card-subtitle">Wybrany motyw będzie używany po zalogowaniu na Twoje konto.</p>
+  {% include "web/partials/theme_picker.html" %}
+</section>
+
+<div class="grid-2">
+<section class="card">
+  <h2 class="card-title">Zmień hasło</h2>
+  <p class="card-subtitle">Po zapisaniu nowego hasła pozostałe sesje tego konta zostaną zakończone.</p>
+  <form method="post" action="/bezpieczenstwo">
+    {% csrf_token %}
+    <input type="hidden" name="op" value="change_password">
+    <div class="field">
+      <label for="current-password">Aktualne hasło</label>
+      <input id="current-password" name="current_password" type="password" autocomplete="current-password" required>
+    </div>
+    <div class="field">
+      <label for="new-password">Nowe hasło (min. 10 znaków)</label>
+      <input id="new-password" name="new_password" type="password" autocomplete="new-password" minlength="10" required>
+    </div>
+    <div class="field">
+      <label for="confirm-password">Powtórz nowe hasło</label>
+      <input id="confirm-password" name="confirmation" type="password" autocomplete="new-password" minlength="10" required>
+    </div>
+    <button class="btn" type="submit">Zapisz nowe hasło</button>
+  </form>
+</section>
+<section class="card">
   {% if totp_enabled %}
     <span class="chip chip-success" style="margin-bottom:10px;">Weryfikacja dwuetapowa (TOTP) · Włączona</span>
     <h2 class="card-title">Wyłącz uwierzytelnianie dwuetapowe</h2>
@@ -69,5 +97,6 @@
       <button type="submit" class="btn">Rozpocznij konfigurację 2FA</button>
     </form>
   {% endif %}
+</section>
 </div>
 {% endblock %}

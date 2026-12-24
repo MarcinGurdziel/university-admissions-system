@@ -9,9 +9,9 @@
   </div>
 </div>
 
-<div class="card">
-  <div style="display:flex; justify-content:space-between; align-items:center; gap:20px; flex-wrap:wrap;">
-    <div style="flex:1; min-width:260px;">
+<div id="wynik-akademika" class="card{% if housing.request.status == 'awarded' %} housing-award{% endif %}">
+  <div class="housing-status">
+    <div class="housing-status-text">
       <h2 class="card-title">Twój wniosek</h2>
       <span class="chip {% if housing.request and housing.request.status == 'awarded' %}chip-teal{% elif housing.request %}chip-info{% else %}chip-muted{% endif %}" style="margin-bottom:8px;">
         {% if housing.request %}{{ housing.request.label }}{% else %}Brak wniosku{% endif %}
@@ -42,7 +42,7 @@
       {% endif %}
     </div>
 
-    <div class="card card-tight" style="margin:0; background:linear-gradient(135deg,#EAF2FA 0%,#EDF7F3 100%); border-color:#D7E8ED; display:flex; align-items:center; gap:16px;">
+    <div class="card card-tight" style="margin:0; background:linear-gradient(135deg,var(--pk-info-bg),var(--pk-teal-bg)); border-color:var(--pk-border); display:flex; align-items:center; gap:16px;">
       {% residence_illustration %}
       <div>
         <strong style="color:var(--pk-navy); font-size:15px; display:block;">Osiedle w Czyżynach</strong>

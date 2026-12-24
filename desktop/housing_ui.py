@@ -1,12 +1,14 @@
-"""Zakładka akademików: składanie wniosków z mapą osiedla w Czyżynach oraz statystyki przydziału."""
+"""Wnioski o akademik i zarządzanie miejscami w domach studenckich."""
+from datetime import datetime
+
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QFrame, QMessageBox, QProgressBar, QWidget
 
-from admissions.campus import HOUSING_FEES, HOUSING_MAP, HOUSING_URL
 from .campus_map import CampusMap
 from .discover import website
 from .pages import date
+from .theme import DARK_BORDER, DARK_PANEL, set_themed_style
 from .widgets import MUTED, NAVY, box, button, card, chip, label
 
 TEAL = '#147D69'
@@ -46,18 +48,8 @@ class HousingPages:
 
     def page_housing(self):
         data = self.data['housing']
-        trailing = None
-        if self.role != 'candidate':
-            trailing = box(horizontal=True, spacing=10)
-            trailing.setAlignment(Qt.AlignmentFlag.AlignVCenter)
-            trailing.addWidget(chip(
-                'Przydział opublikowany' if data['published'] else 'Zbieranie wniosków',
-                '#0F6A58' if data['published'] else '#2563A7',
-                '#E6F4F0' if data['published'] else '#EAF1FA',
-            ))
-            trailing.addWidget(label(f"Termin: {date(data['ends_at'])}", 12, MUTED))
-        self.title('Akademiki', 'Osiedle Studenckie Politechniki Krakowskiej w Czyżynach', trailing=trailing)
         if self.role == 'candidate':
+            self.title('Akademiki', 'Osiedle Studenckie Politechniki Krakowskiej w Czyżynach')
             self.candidate_housing(data)
         else:
             self.housing_statistics(data)
@@ -96,9 +88,12 @@ class HousingPages:
             status_fields.addWidget(label('W tej edycji zakończono rozpatrywanie wniosków.', 13, MUTED, wrap=True))
         summary = QFrame()
         summary.setObjectName('housing-residence-summary')
-        summary.setStyleSheet(
+        set_themed_style(
+            summary,
             'QFrame#housing-residence-summary { border:1px solid #D7E8ED; border-radius:12px; '
-            'background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #EAF2FA,stop:1 #EDF7F3); }'
+            'background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #EAF2FA,stop:1 #EDF7F3); }',
+            f'QFrame#housing-residence-summary {{ border:1px solid {DARK_BORDER}; border-radius:12px; '
+            'background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #1C3049,stop:1 #1C3B3D); }',
         )
         summary_row = box(summary, horizontal=True, margins=12, spacing=8)
         summary_row.addWidget(ResidenceIllustration())
@@ -171,15 +166,37 @@ class HousingPages:
         select(selected_code)
 
     def housing_statistics(self, data):
-        """Renderuje statystyki zakwaterowania, mapę promienia przydziału i obsadę akademików (z edycją CMS dla admina)."""
+        """Pokazuje etap rozpatrywania wniosków, obsadę i działania dostępne administratorowi."""
+        campaign = self.data['campaign']
+        published = data['published']
+        administrator = self.role == 'admin'
+        latest = (self.data.get('campaigns') or [campaign])[0]
+        is_latest = campaign['id'] == latest['id']
+        now = datetime.fromisoformat(campaign['now'])
+        if published:
+            status = chip('Przydział opublikowany', '#0F6A58', '#E6F4F0')
+        elif now < datetime.fromisoformat(campaign['start']):
+            status = chip('Przed przyjmowaniem wniosków')
+        elif now < datetime.fromisoformat(data['ends_at']):
+            status = chip('Przyjmowanie wniosków', '#2563A7', '#EAF1FA')
+        else:
+            status = chip('Oczekuje na zamknięcie naboru', '#8A550B', '#FFF5E2')
+        self.title('Akademiki', campaign['name'], trailing=status)
+
         counts = data['counts']
         metrics = box(horizontal=True, spacing=14)
-        for title, number, color in [
-            ('Miejsca w edycji', data['capacity'], NAVY),
-            ('Wnioski oczekujące', counts.get('pending', 0), '#2563A7'),
-            ('Zakwaterowanie przyznane', counts.get('awarded', 0), '#0F6A58'),
-            ('Wnioski na rezerwie', counts.get('reserve', 0), '#8A550B'),
-        ]:
+        if published:
+            measures = [
+                ('Przydzielone miejsca', counts.get('awarded', 0), '#0F6A58'),
+                ('Wnioski na rezerwie', counts.get('reserve', 0), '#8A550B'),
+                ('Bez potwierdzonego przyjęcia', counts.get('ineligible', 0), MUTED),
+            ]
+        else:
+            measures = [
+                ('Wnioski oczekujące', counts.get('pending', 0), '#2563A7'),
+                ('Wycofane wnioski', counts.get('withdrawn', 0), MUTED),
+            ]
+        for title, number, color in [('Bieżąca pula miejsc', data['capacity'], NAVY), *measures]:
             total, fields = card(15)
             fields.addWidget(label(f'{number:,}'.replace(',', '\u202f'), 30, color, True))
             fields.addWidget(label(title, 12, MUTED, True, True))
@@ -188,51 +205,83 @@ class HousingPages:
 
         row = box(horizontal=True, spacing=16)
         panel, body = card(18)
-        body.addWidget(label('Zasięg przydziału od kampusu Warszawska', 19, NAVY, True, True))
+        body.addWidget(label('Przydział miejsc', 19, NAVY, True, True))
+        if not published:
+            body.addWidget(label(
+                f"Termin wniosków: {date(data['ends_at'])}. Miejsca są przydzielane przy zamknięciu naboru po zakończeniu wszystkich tur.",
+                13, MUTED, wrap=True,
+            ))
+            if administrator:
+                def open_admission_stage():
+                    self.filters['admin_tab'] = 'Nabór i symulacja'
+                    self.navigate('admin')
+
+                body.addWidget(button('Przejdź do etapu naboru →', open_admission_stage, secondary=True),
+                               0, Qt.AlignmentFlag.AlignLeft)
         coverage = CampusMap(data, overview=True)
         body.addWidget(coverage)
         body.addWidget(coverage.attribution())
-        distance = data['min_distance']
-        text = f'Najmniejsza odległość wśród przyjętych: {km(distance)}.' if distance is not None else (
-            'W tej edycji nie przyznano miejsc.' if data['published'] else 'Okrąg promienia pojawi się po rozpatrzeniu wniosków na koniec naboru.')
-        if distance is not None and not data['cutoff_used']:
-            text += ' Miejsca wystarczyły dla wszystkich uprawnionych wniosków.'
-        body.addWidget(label(text, 13, MUTED, wrap=True))
-        row.addWidget(panel, 6)
+        if published:
+            distance = data['min_distance']
+            text = 'W tej edycji nie przyznano miejsc.' if distance is None else (
+                f'Najmniejsza odległość wśród zakwaterowanych od kampusu Warszawska: {km(distance)}.'
+            )
+            if distance is not None and not data['cutoff_used']:
+                text += ' Miejsca wystarczyły dla wszystkich uprawnionych wniosków.'
+            body.addWidget(label(text, 13, MUTED, wrap=True))
+        body.addStretch()
 
         homes, fields = card(18)
-        fields.addWidget(label('Obsada domów studenckich', 19, NAVY, True))
-        fields.addWidget(label('Podział puli miejsc pomiędzy cztery domy studenckie w Czyżynach.', 12, MUTED, wrap=True))
+        fields.addWidget(label('Domy studenckie w Czyżynach', 19, NAVY, True, True))
+        if published and not is_latest:
+            fields.addWidget(label('Przydziały pochodzą z wybranej edycji. Liczba miejsc odpowiada bieżącym limitom domów.',
+                                   12, MUTED, wrap=True))
+        if administrator:
+            from .cms_dialogs import open_dorm_edit_dialog
+            if not campaign['closed']:
+                fields.addWidget(label('Wybierz dom, aby edytować jego dane lub limit miejsc.', 12, MUTED, wrap=True))
+            else:
+                fields.addWidget(label('Dane domów można uaktualniać także po przydziale. Limity miejsc tej edycji są zablokowane.',
+                                       12, MUTED, wrap=True))
         for dorm in data['dorms']:
-            used = data['per_dorm'].get(dorm['code'], 0)
-            seats = max(1, int(dorm['seats']))
+            code, seats = dorm['code'], dorm['seats']
+            used = data['per_dorm'].get(code, 0)
             item_box = QFrame()
             item_box.setObjectName('dormRow')
-            item_box.setStyleSheet('QFrame#dormRow { background:#F8FAFD; border:1px solid #E6EDF6; border-radius:10px; }')
             ib = box(item_box, margins=11, spacing=5)
             top = box(horizontal=True, spacing=8)
-            top.addWidget(label(f"{dorm['code']} · {dorm['name']}", 14, NAVY, True), 1)
-            top.addWidget(label(f"{used} / {dorm['seats']}", 13, '#0F6A58' if used else NAVY, True))
-            if self.role == 'admin':
-                from .cms_dialogs import open_dorm_edit_dialog
-                edit_btn = button('Edytuj', lambda _=False, dm=dorm: open_dorm_edit_dialog(self, dm), secondary=True)
-                edit_btn.setStyleSheet('QPushButton { background:white; color:#003571; border:1px solid #C8D7E8; border-radius:7px; padding:3px 10px; font-size:11px; font-weight:600; } QPushButton:hover { background:#EAF2FA; }')
-                top.addWidget(edit_btn)
+            identity = box(spacing=3)
+            identity.addWidget(label(f"{code} · {dorm['name']}", 14, NAVY, True, True))
+            identity.addWidget(label(dorm['address'], 11, MUTED, wrap=True))
+            top.addLayout(identity, 1)
+            if administrator:
+                edit_btn = button('Edytuj dom', lambda _=False, dm=dorm: open_dorm_edit_dialog(self, dm), secondary=True)
+                edit_btn.setAccessibleName(f'Edytuj dom studencki {code}')
+                top.addWidget(edit_btn, 0, Qt.AlignmentFlag.AlignTop)
             ib.addLayout(top)
-            ib.addWidget(label(f"{dorm['address']} — {dorm['description']}", 11, MUTED, wrap=True))
-            bar = QProgressBar()
-            bar.setRange(0, seats)
-            bar.setValue(min(used, seats))
-            bar.setTextVisible(False)
-            bar.setFixedHeight(6)
-            bar.setStyleSheet('QProgressBar { border:none; border-radius:3px; background:#E4ECF6; } QProgressBar::chunk { border-radius:3px; background:#0F6A58; }')
-            ib.addWidget(bar)
+            numbers = f'Limit miejsc: {seats}'
+            if published:
+                numbers += f' · Przydzielono: {used}'
+            ib.addWidget(label(numbers, 12, '#0F6A58' if used else NAVY, True, True))
+            ib.addWidget(label(dorm['description'], 11, MUTED, wrap=True))
+            if published and is_latest:
+                bar = QProgressBar()
+                bar.setRange(0, seats)
+                bar.setValue(min(used, seats))
+                bar.setTextVisible(False)
+                bar.setFixedHeight(6)
+                bar.setAccessibleName(f'Obsada domu studenckiego {code}')
+                set_themed_style(bar,
+                                 'QProgressBar { border:none; border-radius:3px; background:#E4ECF6; } QProgressBar::chunk { border-radius:3px; background:#0F6A58; }',
+                                 f'QProgressBar {{ border:none; border-radius:3px; background:{DARK_PANEL}; }} QProgressBar::chunk {{ border-radius:3px; background:#48B9A4; }}')
+                ib.addWidget(bar)
             fields.addWidget(item_box)
         fields.addStretch()
         ed_links = self.editorial_data()['links']
         links = box(horizontal=True, spacing=8)
-        links.addWidget(website('Osiedle Studenckie PK', ed_links['housing_map']), 1)
+        links.addWidget(website('Osiedle i mapa', ed_links['housing_map']), 1)
         links.addWidget(website('Cennik', ed_links['housing_fees']), 1)
         fields.addLayout(links)
-        row.addWidget(homes, 5)
+        row.addWidget(homes, 6)
+        row.addWidget(panel, 5)
         self.content.addLayout(row)

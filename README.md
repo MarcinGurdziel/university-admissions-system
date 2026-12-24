@@ -6,7 +6,7 @@ Desktopowa aplikacja Piotra Grodnego i Marcina Gurdziela. Rok akademicki 2026/20
 
 1. Rozpakuj cały `RekrutacjaPK-Windows-x64.zip` do zapisywalnego folderu na Windows x64.
 2. Uruchom `RekrutacjaPK.exe` albo `Uruchom.bat` i wybierz sposób pracy. „Na tym komputerze” uruchamia samodzielną demonstrację. „Uruchom serwer dla zespołu” udostępnia wspólny nabór. „Połącz z serwerem w sieci” wyszukuje serwery PK. Pakiet zawiera Pythona i PostgreSQL.
-3. Na ekranie logowania wybierz z listy konto: kandydatka, komisja lub administrator. Hasło jest generowane dla tej kopii i uzupełnia się automatycznie.
+3. W aplikacji Windows zaloguj się jako administrator. Kandydat i komisja otwierają portal webowy z ekranu logowania. Konta przykładowe korzystają z hasła generowanego dla danej instalacji.
 
 Do przekazania programu wyślij ZIP. W trybie klienta dane pozostają na wybranym serwerze. Osobna baza powstaje tylko po wybraniu pracy lokalnej lub uruchomienia własnego serwera. Aby przenieść aktualne dane, użyj kopii z panelu administratora. Kopiowanie żywego katalogu PostgreSQL podczas pracy programu nie jest kopią bezpieczeństwa.
 
@@ -34,9 +34,12 @@ Dokumenty z profilu są widoczne już w szkicu zgłoszenia. Przy każdym wymagan
 - Komisja i administrator tworzą oferty przed pierwszą turą danego stopnia. W szczegółach oferty wybierają limit, minimum, opłatę, czesne dla trybów odpłatnych, rozszerzenia, kwalifikacje i wymagania portfolio. Ranking można przeszukać według kierunku, wydziału, stopnia i trybu.
 - Pulpit pokazuje termin naboru, stan wniosku o akademik, karuzelę zdjęć i materiały PK. Podcast można otworzyć w Spotify lub YouTube. Ikony Facebooka i Instagrama otwierają profile PK, a kafelek radia prowadzi do informacji o stacji.
 - „Poznaj Kraków” jest dostępne w panelu kandydata i w trybie gościa. Zawiera zdjęcia, propozycje spacerów oraz odnośniki do muzeów, miejskiego przewodnika i mapy.
-- Po osiągnięciu minimum potwierdzonych miejsc kandydat widzi instrukcje aktywacji konta PK, Deltę, informacje o planie zajęć i Adapciaku. Po uruchomieniu oferty powiadomienie trafia do aplikacji. Instrukcje prowadzą do usług i stron uczelni.
+- Po osiągnięciu minimum potwierdzonych miejsc kandydat widzi instrukcje aktywacji konta PK, Deltę, informacje o planie zajęć i Adapciaku. Po uruchomieniu oferty powiadomienie trafia do aplikacji. Podgląd legitymacji po ślubowaniu ma ważność od 1 października roku rozpoczęcia edycji do 31 marca włącznie.
 - Administrator prowadzi nabór demo etapami, przygotowuje pustą edycję do ustawiania katalogu albo dodaje do niej kandydatów z różnymi stanami. Może utworzyć kopię bazy, zdjęć i dokumentów.
-- Zarejestrowany kandydat może zapisać dodatkowy adres e-mail do powiadomień. Czerwona kropka w menu informuje o nieodczytanych pozycjach. Podgląd legitymacji po ślubowaniu ma ważność od 1 października roku rozpoczęcia edycji do 31 marca włącznie.
+- Kandydat może zapisać dodatkowy adres do powiadomień. Licznik przy „Powiadomieniach” pokazuje liczbę nieprzeczytanych wiadomości. Każdą można oznaczyć osobno, a odnośniki prowadzą m.in. do zgłoszenia, wyniku przydziału akademika lub rozmowy z komisją.
+- W „FAQ i kontakt” gość przeczyta odpowiedzi na pytania o nabór. Zalogowany kandydat może też napisać do komisji, która odpowiada w „Rozmowach z kandydatami”.
+- Kandydat i komisja zmieniają hasło w menu konta „Hasło i bezpieczeństwo”. Administrator ma tę opcję w „Administracja → Konta i pomoc”, gdzie może także zablokować konto lub usunąć zgłoszenie spoza publikacji w trwającym naborze.
+- Komisja i administrator pobierają CSV przyjętych w oknie opublikowanych list konkretnej oferty.
 
 ### Włączanie poczty
 
@@ -90,6 +93,8 @@ python -m venv .venv
 
 Folder `vendor/pgsql` musi zawierać katalogi `bin`, `lib`, `share` z [pakietu binarnego PostgreSQL 17.12 dla Windows x64](https://www.enterprisedb.com/download-postgresql-binaries). Gotowy pakiet Windows zawiera te katalogi. Przy pracy ze źródłami pobierz PostgreSQL od dystrybutora.
 
+W kopii źródeł `Uruchom.bat` w pierwszej kolejności korzysta z jej lokalnego `.venv`. Opcjonalny tunel HTTPS Cloudflare wymaga pliku `vendor/cloudflared/cloudflared.exe` lub polecenia `cloudflared` dostępnego w `PATH`. Skrypt budowania dołącza plik `cloudflared.exe` znaleziony w katalogu `vendor/cloudflared`.
+
 W PyCharm wybierz **File → Open** i wskaż cały folder projektu zawierający `start.py`, `desktop` i `admissions`. Ustaw interpreter Python 3.13 z tego projektu, a potem uruchom `start.py` poleceniem **Run**. Interfejs jest w `desktop/`, reguły i API w `admissions/`, a schemat PostgreSQL w `database/`.
 
 ```powershell
@@ -98,8 +103,8 @@ python start.py --test
 python start.py --benchmark
 python start.py --benchmark-query
 python tools/e2e_smoke.py
-python -m pip install pyinstaller==6.22.3
-python build_portable.py
+.\.venv\Scripts\python.exe -m pip install -r requirements-lock.txt
+.\.venv\Scripts\python.exe build_portable.py
 ```
 
 Pakiet przenośny powstaje w `dist/v1.0/RekrutacjaPK`. Polecenie `python tools/package_source.py` tworzy oddzielny ZIP do GitHuba z kodem, migracjami, dokumentacją i grafikami. Katalog zawierający `runtime` jest kopią z danymi użytkownika. Do GitHuba trafiają źródła, a paczkę Windows można przypiąć osobno do wydania.
@@ -141,6 +146,7 @@ Ten sam serwer Django obok `/api/*` udostępnia **Portal Webowy** (`web/`, Djang
 
 - **Gość, Kandydat i Komisja** pracują w zwykłej przeglądarce na komputerze lub telefonie — bez pobierania pakietu Windows i bez przesyłania plików `.json`.
 - **Administratorzy** korzystają z aplikacji desktopowej (na komputerze serwera oraz z innych komputerów przez LAN z kodem parowania lub przez publiczny link HTTPS z tunelu). Konto `admin` nie loguje się w portalu webowym.
+- Jasny i ciemny motyw można wybrać w **Menu konta** w portalu lub przez **Menu konta → Wygląd** w aplikacji desktopowej. Wybór zapisuje się na koncie i jest stosowany po zalogowaniu na innym urządzeniu.
 - W **Administracja → Portal webowy i połączenie zespołu** dostępny jest kod QR, przycisk **Włącz tunel HTTPS (Cloudflare)** (`cloudflared` w `vendor/cloudflared` lub w `PATH`) oraz pole na stały adres HTTPS (np. Tailscale Funnel).
 - W **Administracja → Konta, interwencje i kopie zapasowe** administrator może wyszukać dowolne konto, wygenerować użytkownikowi nowy jednorazowy kod odzyskiwania, awaryjnie wyłączyć TOTP lub wylogować aktywne sesje (każda interwencja trafia do `AuditEvent`).
 

@@ -1,0 +1,15 @@
+{% if alternatives %}
+  <section class="card alternatives" id="pokrewne-kierunki" aria-labelledby="pokrewne-kierunki-title">
+    <h2 class="card-title" id="pokrewne-kierunki-title">Pokrewne kierunki</h2>
+    <div class="alternatives-grid">
+      {% for alt in alternatives %}
+        <a class="alternative-card" href="/kierunki/{{ alt.id }}" style="--faculty-color:{{ alt.color }};">
+          <strong>{{ alt.name }} →</strong>
+          <span>{{ alt.faculty }} · {{ alt.mode_label }}</span>
+          <span>{{ alt.reason }}{% if alt.shared %} · {{ alt.shared|join:", " }}{% endif %}</span>
+          <small>{{ alt.registration }}</small>
+        </a>
+      {% endfor %}
+    </div>
+  </section>
+{% endif %}

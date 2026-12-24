@@ -1,11 +1,10 @@
 """Uwierzytelnione punkty końcowe do serwowania dokumentów, zdjęć profilowych oraz eksportu CSV w portalu webowym."""
-import csv
-import io
 from pathlib import Path
 from urllib.parse import quote
 from django.http import FileResponse, Http404, HttpResponse
 from admissions import api as api_views, services
-from admissions.models import Application, Document, ProfileDocument, ProfilePhoto
+from django.shortcuts import get_object_or_404
+from admissions.models import Application, Document, Offer, ProfileDocument, ProfilePhoto
 from .auth import selected_campaign, web_view
 
 
@@ -67,22 +66,9 @@ def application_document_file(request, document_id):
 
 
 @web_view(roles=('commission',))
-def commission_export_csv(request):
+def commission_export_csv(request, offer_id=None):
     """Eksportuje listę przyjętych kandydatów do pliku CSV (UTF-8 z BOM, ochrona przed CSV injection)."""
     campaign = selected_campaign(request)
-    out = io.StringIO()
-    writer = csv.writer(out, delimiter=';')
-    writer.writerow(['ID zgłoszenia', 'Imię', 'Nazwisko', 'E-mail', 'Kierunek', 'Stopień', 'Tryb', 'Status kierunku'])
-    qs = Application.objects.filter(status='confirmed', offer__campaign=campaign).select_related('candidate', 'offer__program')
-    for a in qs:
-        writer.writerow([api_views.csv_safe(v) for v in [
-            a.public_id, a.candidate.first_name, a.candidate.last_name,
-            a.candidate.email, a.offer.program.name, a.offer.degree,
-            a.offer.get_mode_display(), a.offer.get_state_display(),
-        ]])
-    services.audit(request.web_user, 'enrollment.exported', 'csv', count=qs.count())
-    response = HttpResponse(('\ufeff' + out.getvalue()).encode('utf-8'), content_type='text/csv; charset=utf-8')
-    response['Content-Disposition'] = 'attachment; filename="przyjeci.csv"'
-    response['X-Content-Type-Options'] = 'nosniff'
-    response['Cache-Control'] = 'private, no-store, max-age=0'
-    return response
+    if offer_id is not None:
+        campaign = get_object_or_404(Offer.objects.select_related('campaign'), pk=offer_id).campaign
+    return api_views.enrollment_csv(request.web_user, campaign, offer_id)

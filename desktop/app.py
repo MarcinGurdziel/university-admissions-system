@@ -17,6 +17,7 @@ from .visuals import FacultyRibbon, FacultyHeader, status_chip
 from portable import ROOT, DATA
 from .pages import DEGREES, WorkspacePages, date
 from .page_transition import PageTransition
+from .theme import apply_window_theme
 from .flows import WorkflowPages
 from .discover import DiscoveryPages
 from .housing_ui import HousingPages
@@ -83,6 +84,8 @@ class MainWindow(WorkflowPages, DiscoveryPages, WorkspacePages, ProfilePages, Ho
         self.tunnel = None
         self.public_url = ''
         self.fixed_public_url = ''
+        self.theme = 'light'
+        self._light_palette = QApplication.palette()
         self.setWindowTitle('Rekrutacja PK')
         self.setWindowIcon(QIcon(str(ROOT / 'assets' / 'pk.ico')))
         self.resize(1360, 860)
@@ -153,6 +156,40 @@ class MainWindow(WorkflowPages, DiscoveryPages, WorkspacePages, ProfilePages, Ho
                 done(result)
             self.refresh()
         self.run(lambda: self.client.request('/action', data), finished)
+
+    def apply_account_theme(self, theme):
+        theme = 'dark' if theme == 'dark' else 'light'
+        if theme == self.theme:
+            return
+        self.theme = theme
+        if hasattr(self, 'page_transition') and isValid(self.page_transition):
+            self.page_transition.finish()
+        apply_window_theme(self, theme, STYLE, self._light_palette)
+
+    def appearance_dialog(self):
+        dialog = FormDialog(self, 'Wygląd', 'Wybrany motyw będzie używany po zalogowaniu na Twoje konto.', width=475)
+        dialog.form.addWidget(label('Motyw interfejsu', 13, bold=True))
+        picker = combo([('Jasny', 'light'), ('Ciemny', 'dark')], 'Motyw interfejsu')
+        picker.setCurrentIndex(picker.findData(self.theme))
+        dialog.form.addWidget(picker)
+
+        def save():
+            theme = picker.currentData()
+            if theme == self.theme:
+                dialog.accept()
+                return
+
+            def saved(result):
+                self.data['user']['theme'] = result['theme']
+                dialog.accept()
+                self.apply_account_theme(result['theme'])
+
+            self.run(lambda: self.client.request('/action', {'action': 'set_theme', 'theme': theme}),
+                     saved, 'Zapisywanie motywu…')
+
+        dialog.buttons.addWidget(button('Zapisz motyw', save))
+        dialog.resize(475, 270)
+        dialog.exec()
 
     def operation_status(self):
         status = label(self.statusBar().currentMessage(), 11, MUTED, wrap=True)
@@ -275,6 +312,7 @@ class MainWindow(WorkflowPages, DiscoveryPages, WorkspacePages, ProfilePages, Ho
             )
             return
         self.client.token = result['token']
+        self.apply_account_theme(user_info.get('theme'))
         if result.get('recovery_code'):
             self.show_recovery(result['recovery_code'])
         self.current = 'dashboard'
@@ -365,7 +403,6 @@ class MainWindow(WorkflowPages, DiscoveryPages, WorkspacePages, ProfilePages, Ho
         self.nav_buttons = {}
         menu_host = QWidget()
         menu_host.setObjectName('navigation-menu')
-        menu_host.setStyleSheet('QWidget#navigation-menu { background:#062B55; }')
         menu = box(menu_host, margins=0, spacing=3)
         for sec_idx, (sec_title, entries) in enumerate(sections):
             if sec_idx > 0:
@@ -383,13 +420,9 @@ class MainWindow(WorkflowPages, DiscoveryPages, WorkspacePages, ProfilePages, Ho
         menu_scroll = QScrollArea()
         menu_scroll.setObjectName('navigation-scroll')
         menu_scroll.viewport().setObjectName('navigation-viewport')
-        menu_scroll.viewport().setStyleSheet('QWidget#navigation-viewport { background:#062B55; }')
         menu_scroll.setWidgetResizable(True)
         menu_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         menu_scroll.setWidget(menu_host)
-        menu_scroll.setStyleSheet('QScrollArea#navigation-scroll { border:none; background:#062B55; } '
-                                 'QScrollBar:vertical { background:#062B55; width:5px; } '
-                                 'QScrollBar::handle:vertical { background:#47698B; }')
         nav.addWidget(menu_scroll, 1)
         about_small = button(f'© O aplikacji · v{VERSION}', self.about)
         about_small.setStyleSheet('QPushButton { background:transparent; border:none; color:#9BB4D0; text-align:left; padding:5px 8px; font-size:11px; font-weight:400; } QPushButton:hover { color:white; background:#133E6D; }')
@@ -434,6 +467,9 @@ class MainWindow(WorkflowPages, DiscoveryPages, WorkspacePages, ProfilePages, Ho
             header_act.setEnabled(False)
             account_menu.addAction(header_act)
             account_menu.addSeparator()
+            appearance_act = QAction('Wygląd…', account_menu)
+            appearance_act.triggered.connect(self.appearance_dialog)
+            account_menu.addAction(appearance_act)
             sec_act = QAction('Bezpieczeństwo (2FA)', account_menu)
             sec_act.triggered.connect(self.security)
             account_menu.addAction(sec_act)
@@ -577,9 +613,7 @@ class MainWindow(WorkflowPages, DiscoveryPages, WorkspacePages, ProfilePages, Ho
 
     def page_notifications(self):
         self.title('Powiadomienia', 'Decyzje komisji, wyniki i przypomnienia dotyczące Twoich zgłoszeń.')
-        if self.data['notifications']:
-            self.content.addWidget(button('Oznacz wszystkie jako przeczytane', lambda: self.mutate({'action': 'read_notifications'}), secondary=True))
-        else:
+        if not self.data['notifications']:
             self.content.addWidget(label('Nie masz nowych powiadomień.', 15, MUTED))
         for n in self.data['notifications']:
             f, l = card()
@@ -601,15 +635,20 @@ class MainWindow(WorkflowPages, DiscoveryPages, WorkspacePages, ProfilePages, Ho
                 message.setOpenExternalLinks(True)
             l.addWidget(message)
             l.addWidget(label(date(n['created_at']), 11, MUTED))
+            if not n['read']:
+                l.addWidget(button('Oznacz jako przeczytane',
+                                   lambda ident=n['id']: self.mutate({'action': 'read_notification', 'id': ident}), secondary=True))
             self.content.addWidget(f)
         self.content.addStretch()
 
 
 
-    def export(self):
-        path, _ = QFileDialog.getSaveFileName(self, 'Zapisz listę przyjętych', 'przyjeci.csv', 'CSV (*.csv)')
+    def export(self, offer_id):
+        path, _ = QFileDialog.getSaveFileName(self, 'Zapisz listę przyjętych', f'przyjeci-oferta-{offer_id}.csv', 'CSV (*.csv)')
         if path:
-            self.run(lambda: self.client.request('/export' + self.campaign_query(), binary=True), lambda data: Path(path).write_bytes(data), 'Przygotowanie eksportu…')
+            query = self.campaign_query()
+            url = f"/export{query}{'&' if query else '?'}offer_id={offer_id}"
+            self.run(lambda: self.client.request(url, binary=True), lambda data: Path(path).write_bytes(data), 'Przygotowanie eksportu…')
 
     def backup(self):
         path, _ = QFileDialog.getSaveFileName(self, 'Zapisz kopię bazy i dokumentów', 'rekrutacja-kopia.zip', 'Archiwum ZIP (*.zip)')
@@ -619,6 +658,7 @@ class MainWindow(WorkflowPages, DiscoveryPages, WorkspacePages, ProfilePages, Ho
     def publication_dialog(self, offer):
         def show(data):
             d = FormDialog(self, 'Opublikowane listy • ' + offer['name'], 'Każda wersja pozostaje w historii. Zmiana wyniku tworzy nową publikację.', 930)
+            d.buttons.addWidget(button('Pobierz listę przyjętych (CSV)', lambda: self.export(offer['id']), secondary=True))
             if not data:
                 d.form.addWidget(label('Brak opublikowanej listy.', 15, MUTED))
             for publication in data:
@@ -656,6 +696,7 @@ class MainWindow(WorkflowPages, DiscoveryPages, WorkspacePages, ProfilePages, Ho
         self._shell_signature = None
         self.clock_chip = None
         self.photo_cache.clear()
+        self.apply_account_theme('light')
         self.login_screen()
 
     def closeEvent(self, event):

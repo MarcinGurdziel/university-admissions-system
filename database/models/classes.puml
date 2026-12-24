@@ -30,6 +30,7 @@ class User {
   date_joined: DateTimeField
   email: CharField
   role: CharField
+  theme: CharField
   recovery_hash: CharField
   totp_secret: CharField
   totp_pending: CharField
@@ -278,8 +279,22 @@ class Notification {
   message: TextField
   created_at: DateTimeField
   read: BooleanField
+  destination: CharField
+  target_application: ForeignKey <<optional>>
+  target_campaign: ForeignKey <<optional>>
 }
 User "1" -- "0..*" Notification : user
+Application "0..1" -- "0..*" Notification : target_application
+Campaign "0..1" -- "0..*" Notification : target_campaign
+class SupportMessage {
+  id: BigAutoField <<PK>>
+  candidate: ForeignKey
+  sender: ForeignKey
+  body: CharField
+  created_at: DateTimeField
+}
+User "1" -- "0..*" SupportMessage : candidate
+User "1" -- "0..*" SupportMessage : sender
 class EmailDelivery {
   id: BigAutoField <<PK>>
   notification: OneToOneField

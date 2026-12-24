@@ -14,7 +14,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError, ObjectDoesNotExist
 from django.core.validators import validate_email
 from django.db import transaction, IntegrityError
-from django.db.models import Q, Max, Count, Prefetch
+from django.db.models import Q, F, Max, Count, Prefetch
 from django.http import FileResponse, Http404, HttpResponse
 from django.utils.dateparse import parse_datetime
 from django.utils import timezone
@@ -23,7 +23,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.exceptions import ValidationError, PermissionDenied
 from rest_framework.views import exception_handler as drf_handler
-from . import content, editorial, housing, offers as catalogue, profiles, services
+from . import accounts, content, editorial, housing, offers as catalogue, profiles, services
 from .auth import LoginThrottle, issue_session
 from .domain import RuleError, number, valid_higher_diploma_title
 from .identity import demo_pesel
@@ -47,7 +47,7 @@ def exception_handler(exc, context):
 def user_data(user):
     return {'id': user.id, 'email': user.email, 'first_name': user.first_name,
             'last_name': user.last_name, 'role': user.role, 'role_label': user.get_role_display(),
-            'totp_enabled': bool(user.totp_secret)}
+            'totp_enabled': bool(user.totp_secret), 'is_active': user.is_active, 'theme': user.theme}
 
 
 @api_view(['GET'])
@@ -104,7 +104,10 @@ def login(request):
             'Aplikacja desktopowa jest przeznaczona wyłącznie dla administratorów. '
             'Kandydaci i komisja rekrutacyjna logują się w portalu webowym w przeglądarce.'
         )
-    user = User.objects.select_for_update().get(pk=user.pk)
+    locked = User.objects.select_for_update().get(pk=user.pk)
+    if not locked.is_active or locked.password != user.password:
+        raise ValidationError('Niepoprawny adres e-mail lub hasło.')
+    user = locked
     check_totp(user, request.data.get('code', ''))
     return Response({'token': issue_session(user), 'user': user_data(user)})
 
@@ -142,7 +145,9 @@ def register(request):
 @transaction.atomic
 def recover(request):
     """Resetuje hasło kodem odzyskiwania, wyłącza TOTP i unieważnia wszystkie aktywne sesje użytkownika."""
-    user = User.objects.select_for_update().filter(email=str(request.data.get('email', '')).lower().strip()).first()
+    user = User.objects.select_for_update().filter(
+        email=str(request.data.get('email', '')).lower().strip(), is_active=True,
+    ).first()
     # Zawsze wykonujemy porównanie skrótu (również dla nieistniejącego konta), aby ograniczyć atak czasowy.
     hashed = user.recovery_hash if user and user.recovery_hash else make_password(secrets.token_hex(16))
     if not check_password(str(request.data.get('recovery_code', '')), hashed) or not user:
@@ -246,13 +251,22 @@ def photo_data(photo):
             'url': f'/profile/photo/{photo.id}'}
 
 
+def current_round_rankings():
+    """Wybiera ostatni wynik bieżącej tury zgłoszenia. Wcześniejsze tury są dostępne w historii."""
+    return (RankingEntry.objects.filter(publication__round_id=F('application__round_id'))
+            .select_related('publication__round').order_by('application_id', '-publication__published_at', '-id')
+            .distinct('application_id'))
+
+
 def application_data(app, profile_photo, has_pesel, *, include_preview=True):
-    entry = next(iter(app.latest_rankings), None)
+    submitted = app.submitted_at is not None and app.status != 'draft'
+    entry = next(iter(app.latest_rankings), None) if submitted else None
     photo = app.oath_photo if app.sworn_at else profile_photo
     oath_block = services.oath_problem(app, photo, has_pesel) if not app.sworn_at else ''
     card_from, card_until = services.student_card_period(app.offer.campaign) if app.sworn_at else (None, None)
+    snapshot = app.input_snapshot if submitted else {}
     result = None
-    if include_preview and app.input_snapshot:
+    if include_preview and snapshot:
         try:
             result = services.calculate(app).explanation
         except RuleError:
@@ -277,13 +291,14 @@ def application_data(app, profile_photo, has_pesel, *, include_preview=True):
             'photo': photo_data(photo), 'photo_approved': bool(photo and photo.approved_at), 'photo_required': app.offer.photo_required,
             'mode_code': app.offer.mode, 'is_demo': app.candidate.is_demo,
             'status_help': help_text,
+            'needs_next_steps': app.status in services.REAPPLICATION_STATUSES or app.status == 'canceled',
             'campaign_closed': app.offer.campaign.closed, 'offer_state': app.offer.state,
             'sworn_at': app.sworn_at, 'student_number': app.student_number,
             'card_valid_from': card_from, 'card_valid_until': card_until,
             'can_oath': not app.sworn_at and not oath_block, 'oath_block': oath_block,
             'fee': str(app.offer.fee), 'portfolio_grade': app.portfolio_grade,
-            'submitted_at': app.submitted_at, 'input': app.input_snapshot,
-            'candidate': f"{app.input_snapshot.get('first_name', app.candidate.first_name)} {app.input_snapshot.get('last_name', app.candidate.last_name)}",
+            'submitted_at': app.submitted_at if submitted else None, 'input': snapshot,
+            'candidate': f"{snapshot.get('first_name', app.candidate.first_name)} {snapshot.get('last_name', app.candidate.last_name)}",
             'email': app.candidate.email, 'preview': result,
             'documents': [{'id': d.id, 'kind': d.kind, 'label': d.get_kind_display(), 'name': d.original_name, 'revision': d.revision,
                            'from_profile': bool(d.profile_source_id), 'profile_source_id': d.profile_source_id}
@@ -368,6 +383,13 @@ def catalog(request):
 
 
 @api_view(['GET'])
+@permission_classes([AllowAny])
+def related_catalog_offers(request, offer_id):
+    source = Offer.objects.select_related('campaign', 'program').get(pk=offer_id)
+    return Response(catalogue.related_offers(source, request.user))
+
+
+@api_view(['GET'])
 @authentication_classes([])
 @permission_classes([AllowAny])
 def thresholds(request):
@@ -376,7 +398,10 @@ def thresholds(request):
 
 def workspace_revision():
     # Dziennik audytu jest wyłącznie dopisywany (append-only); zliczanie wykrywa też zatwierdzenia poza kolejnością.
-    return AuditEvent.objects.exclude(action__in=['document.downloaded', 'backup.created']).count()
+    return AuditEvent.objects.exclude(action__in=[
+        'document.downloaded', 'backup.created', 'enrollment.exported',
+        'notification.read', 'notifications.read', 'support.message_sent', 'account.password_changed',
+    ]).count()
 
 
 def campaign_phases(rounds, now):
@@ -389,11 +414,14 @@ def workspace(request):
     """Zwraca kompletny stan roboczy dla zalogowanego użytkownika zgodnie z jego rolą i wybraną edycją."""
     revision = workspace_revision()
     user = request.user
+    unread_count = user.notifications.filter(read=False).count()
+    session = {'revision': revision, 'user': user_data(user), 'unread_notifications': unread_count}
+    if request.query_params.get('view') == 'session':
+        return Response(session)
     campaign = requested_campaign(request)
     now = campaign.now()
     rounds = list(campaign.rounds.values('id', 'degree', 'number', 'start', 'application_end', 'end'))
-    latest_rankings = (RankingEntry.objects.select_related('publication__round')
-                       .order_by('application_id', '-publication__published_at', '-id').distinct('application_id'))
+    latest_rankings = current_round_rankings()
     apps = (Application.objects.filter(offer__campaign=campaign)
             .select_related('candidate', 'offer__program__faculty', 'offer__campaign', 'offer__stats', 'round', 'oath_photo')
             .prefetch_related(Prefetch('documents', Document.objects.order_by('kind', '-revision')),
@@ -428,7 +456,7 @@ def workspace(request):
         'diploma': diploma.title if diploma else '',
         'exams': list(user.exam_results.values('subject', 'level', 'value')) if is_candidate else [],
     }
-    data = {'revision': revision, 'user': user_data(user), 'campaign': {
+    data = {**session, 'campaign': {
         'id': campaign.id, 'name': campaign.name, 'now': now, 'start': campaign.start,
         'end': campaign.end, 'demo': campaign.demo_clock is not None, 'closed': campaign.closed, 'scenario': campaign.demo_scenario,
         'rounds': rounds, 'phases': campaign_phases(rounds, now)},
@@ -436,7 +464,6 @@ def workspace(request):
         'profile': profile_payload,
         'housing': housing.housing_workspace(user, campaign, residence),
         'notifications': list(user.notifications.order_by('-created_at').values()[:100]),
-        'unread_notifications': user.notifications.filter(read=False).count(),
         'professions': sorted(set(AllowedProfession.objects.values_list('name', flat=True))),
         'subjects': sorted(set(AllowedSubject.objects.values_list('subject', flat=True))),
         'bonus_catalog': BONUS_CATALOG, 'oath_text': OATH_TEXT,
@@ -458,7 +485,7 @@ def workspace(request):
                              (app.offer.degree, app.round.number) for app in submitted).items())],
         }
     if user.role == 'admin':
-        data['users'] = [user_data(u) for u in User.objects.filter(is_active=True).exclude(email__startswith='synthetic')[:100]]
+        data['users'] = [user_data(u) for u in accounts.directory_accounts()[:100]]
         data['audit'] = list(AuditEvent.objects.order_by('-created_at').values('created_at', 'action', 'entity', 'details', 'actor__email')[:250])
         stories = editorial.get_programme_stories()
         paid_by_prog = defaultdict(list)
@@ -493,19 +520,31 @@ def workspace(request):
 def users_list(request):
     services.require_staff(request.user, admin=True)
     query = str(request.query_params.get('q', '')).strip()
-    qs = User.objects.filter(is_active=True)
     if query:
-        qs = qs.filter(Q(email__icontains=query) | Q(first_name__icontains=query) | Q(last_name__icontains=query))
+        qs = User.objects.filter(Q(email__icontains=query) | Q(first_name__icontains=query) | Q(last_name__icontains=query))
     else:
-        qs = qs.exclude(email__startswith='synthetic')
+        qs = accounts.directory_accounts()
     now = timezone.now()
-    qs = qs.annotate(active_sessions=Count('session', filter=Q(session__expires_at__gt=now))).order_by('role', 'email')[:100]
+    qs = qs.annotate(active_sessions=Count('session', filter=Q(session__expires_at__gt=now))).order_by('-is_active', 'role', 'email')[:100]
     rows = []
     for item in qs:
         row = user_data(item)
         row['active_sessions'] = item.active_sessions
         rows.append(row)
     return Response(rows)
+
+
+@api_view(['GET'])
+def user_applications(request, user_id):
+    services.require_staff(request.user, admin=True)
+    campaign = requested_campaign(request)
+    apps = (Application.objects.filter(candidate_id=user_id, offer__campaign=campaign)
+            .select_related('offer__program').order_by('offer__program__name', 'offer__degree', 'offer__mode'))
+    return Response([
+        {'id': app.pk, 'name': app.offer.program.name, 'degree': app.offer.degree,
+         'mode': app.offer.get_mode_display(), 'status': app.get_status_display()}
+        for app in apps
+    ])
 
 
 @api_view(['GET'])
@@ -534,6 +573,8 @@ def action(request):
         'save_draft': ['id'], 'submit': ['id'], 'review': ['id'], 'confirm': ['id'],
         'withdraw': ['id'], 'continue': ['id'], 'clock': ['campaign_id'], 'finalize': ['campaign_id'], 'role': ['user_id'],
         'admin_reset_recovery': ['user_id'], 'admin_disable_totp': ['user_id'], 'admin_revoke_sessions': ['user_id'],
+        'admin_block_account': ['user_id'], 'admin_unblock_account': ['user_id'],
+        'admin_remove_application': ['user_id', 'id'], 'read_notification': ['id'],
         'admin_update_program': ['program_id'], 'admin_update_campaign_schedule': ['campaign_id'],
         'photo_review': ['id'], 'oath': ['id'], 'restart': ['campaign_id'], 'demo_scenario': ['campaign_id']}
     for field_name in identifiers.get(name, []):
@@ -668,6 +709,10 @@ def action(request):
         services.move_clock(user, data['campaign_id'], target)
     elif name == 'finalize':
         services.finalize(user, data['campaign_id'])
+    elif name == 'read_notification':
+        if not user.notifications.filter(pk=data['id']).update(read=True):
+            raise Notification.DoesNotExist()
+        services.audit(user, 'notification.read', data['id'])
     elif name == 'read_notifications':
         user.notifications.update(read=True)
         services.audit(user, 'notifications.read', user.id)
@@ -756,6 +801,27 @@ def action(request):
         revoked, _ = Session.objects.filter(user=target).delete()
         services.audit(user, 'account.sessions_revoked', target.id, email=target.email, revoked=revoked)
         return Response({'email': target.email, 'revoked': revoked})
+    elif name == 'change_password':
+        accounts.change_password(user, request.auth.pk, data.get('current_password'), data.get('new_password'),
+                                 data.get('confirmation'))
+        return Response({'ok': True})
+    elif name == 'set_theme':
+        return Response({'theme': accounts.set_theme(user, data.get('theme'))})
+    elif name in ('admin_block_account', 'admin_unblock_account', 'admin_remove_application'):
+        services.require_staff(user, admin=True)
+        reason = str(data.get('reason') or '').strip()
+        if not reason or len(reason) > 500:
+            raise ValidationError('Podaj powód operacji (do 500 znaków).')
+        result = ''
+        if name == 'admin_remove_application' or (name == 'admin_block_account' and 'id' in data):
+            app_id = data['id']
+            if type(app_id) is not int or not 0 < app_id < 2**63:
+                raise ValidationError('Wskaż poprawne zgłoszenie.')
+            result = accounts.remove_application(user, data['user_id'], data['id'], reason)
+        if name == 'admin_remove_application':
+            return Response({'result': result})
+        account = accounts.set_blocked(user, data['user_id'], name == 'admin_block_account', reason)
+        return Response({'user': user_data(account), 'result': result})
     elif name == 'admin_update_program':
         services.require_staff(user, admin=True)
         program = Program.objects.select_for_update().select_related('faculty').get(pk=data['program_id'])
@@ -1177,17 +1243,30 @@ def csv_safe(value):
 @api_view(['GET'])
 def export(request):
     """Eksportuje listę kandydatów z potwierdzonym miejscem do pliku CSV (UTF-8 z BOM, rozdzielacz `;`)."""
-    services.require_staff(request.user)
+    offer_id = request.query_params.get('offer_id')
+    if offer_id is not None and (not offer_id.isascii() or not offer_id.isdigit() or len(offer_id) > 18):
+        raise ValidationError('Wskaż poprawną ofertę.')
+    return enrollment_csv(request.user, requested_campaign(request), int(offer_id) if offer_id else None)
+
+
+def enrollment_csv(user, campaign, offer_id=None):
+    services.require_staff(user)
+    qs = Application.objects.filter(status='confirmed', offer__campaign=campaign).select_related('candidate', 'offer__program')
+    if offer_id is not None:
+        if not Offer.objects.filter(pk=offer_id, campaign=campaign).exists():
+            raise Offer.DoesNotExist()
+        qs = qs.filter(offer_id=offer_id)
     out = io.StringIO()
     writer = csv.writer(out, delimiter=';')
     writer.writerow(['ID zgłoszenia', 'Imię', 'Nazwisko', 'E-mail', 'Kierunek', 'Stopień', 'Tryb', 'Status kierunku'])
-    qs = Application.objects.filter(status='confirmed', offer__campaign=requested_campaign(request)).select_related('candidate', 'offer__program')
-    for a in qs:
+    rows = qs.order_by('candidate__last_name', 'candidate__first_name', 'id')
+    for a in rows:
         writer.writerow([csv_safe(v) for v in [a.public_id, a.candidate.first_name, a.candidate.last_name,
                          a.candidate.email, a.offer.program.name, a.offer.degree, a.offer.get_mode_display(), a.offer.get_state_display()]])
-    services.audit(request.user, 'enrollment.exported', 'csv', count=qs.count())
+    services.audit(user, 'enrollment.exported', offer_id or 'csv', campaign=campaign.pk, count=len(rows))
     response = HttpResponse(('\ufeff' + out.getvalue()).encode('utf-8'), content_type='text/csv; charset=utf-8')
-    response['Content-Disposition'] = 'attachment; filename="przyjeci.csv"'
+    filename = f'przyjeci-oferta-{offer_id}.csv' if offer_id is not None else 'przyjeci.csv'
+    response['Content-Disposition'] = f'attachment; filename="{filename}"'
     response['X-Content-Type-Options'] = 'nosniff'
     response['Cache-Control'] = 'private, no-store, max-age=0'
     return response

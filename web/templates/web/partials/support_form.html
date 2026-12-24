@@ -1,0 +1,13 @@
+{% if chat_error %}<p class="alert alert-error" role="alert">{{ chat_error }}</p>{% endif %}
+{% if chat_available %}
+  <form method="post" class="support-form">
+    {% csrf_token %}
+    <div class="field">
+      <label for="support-text">Wiadomość</label>
+      <textarea id="support-text" name="message" rows="3" maxlength="2000" required>{{ draft }}</textarea>
+    </div>
+    <button class="btn" type="submit">Wyślij wiadomość</button>
+  </form>
+{% else %}
+  <p class="card-subtitle">Konto kandydata jest zablokowane. Historia rozmowy jest dostępna do odczytu.</p>
+{% endif %}

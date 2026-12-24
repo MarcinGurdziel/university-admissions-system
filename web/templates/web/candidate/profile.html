@@ -63,7 +63,7 @@
       </div>
     </div>
 
-    <div class="field" style="margin-bottom:0; border-top:1px solid #EEF2F7; padding-top:12px;">
+    <div class="field" style="margin-bottom:0; border-top:1px solid var(--pk-divider); padding-top:12px;">
       <label for="id_notification_email">Powiadomienia e-mail (opcjonalnie)</label>
       <input id="id_notification_email" form="profile-main-form" name="notification_email" type="email"
              placeholder="opcjonalny adres do wiadomości z rekrutacji" value="{{ profile.notification_email }}"
@@ -108,7 +108,7 @@
       </div>
     {% endfor %}
 
-    <div class="field" style="margin-top:12px; margin-bottom:0; border-top:1px solid #EEF2F7; padding-top:12px;">
+    <div class="field" style="margin-top:12px; margin-bottom:0; border-top:1px solid var(--pk-divider); padding-top:12px;">
       <label for="id_portfolio_url">Link do portfolio (np. repozytorium GitHub)</label>
       <input id="id_portfolio_url" form="profile-main-form" name="portfolio_url" type="url"
              placeholder="https://github.com/..." value="{{ profile.portfolio_url }}"
@@ -128,11 +128,11 @@
       <div class="form-grid">
         <div class="field">
           <label for="id_first_name">Imię *</label>
-          <input id="id_first_name" name="first_name" type="text" required value="{{ web_user.first_name }}">
+          <input id="id_first_name" name="first_name" type="text" required value="{{ profile.first_name }}">
         </div>
         <div class="field">
           <label for="id_last_name">Nazwisko *</label>
-          <input id="id_last_name" name="last_name" type="text" required value="{{ web_user.last_name }}">
+          <input id="id_last_name" name="last_name" type="text" required value="{{ profile.last_name }}">
         </div>
       </div>
       <div class="field">
@@ -158,7 +158,7 @@
         </div>
         <div class="field">
           <label for="id_postal_code">Kod pocztowy *</label>
-          <input id="id_postal_code" name="postal_code" type="text" required x-model="postalCode">
+          <input id="id_postal_code" name="postal_code" type="text" required value="{{ profile.address.postal_code }}" x-model="postalCode">
           <template x-if="suggestion">
             <button type="button" class="btn btn-secondary btn-sm" style="margin-top:4px;"
                     @click="postalCode = suggestion; suggestion = ''; window.__pkProfileDirty = true;">
@@ -190,7 +190,7 @@
   </div>
 
   <div class="grid-2">
-    <div class="card">
+    <div class="card" id="wyniki-studiow">
       <h2 class="card-title">Ukończone studia (II stopień / Podyplomowe)</h2>
       <div class="field">
         <label for="id_diploma">Tytuł zawodowy (co najmniej I stopnia: np. inżynier, licencjat, magister)</label>
@@ -210,11 +210,12 @@
       </div>
     </div>
 
-    <div class="card">
+    <div class="card" id="wyniki-matury">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
         <h2 class="card-title" style="margin:0;">Wyniki matury i kwalifikacje (I stopień)</h2>
         <button type="button" class="btn btn-secondary btn-sm" @click="addExam()" :disabled="exams.length >= 15 || !nextUnusedCombo()">+ Dodaj wynik</button>
       </div>
+      <p class="card-subtitle">Zapisane tu wyniki będą użyte przy następnym złożeniu zgłoszenia. Zgłoszenie już wysłane zachowuje wyniki z chwili złożenia.</p>
       <template x-if="!exams.length">
         <p class="card-subtitle">Brak zapisanych wyników egzaminów. Kliknij „+ Dodaj wynik”.</p>
       </template>
@@ -242,7 +243,7 @@
   </div>
 </form>
 
-<div class="card card-tight" style="display:flex; justify-content:space-between; align-items:center; gap:14px; flex-wrap:wrap; background:#FAFBFD;">
+<div class="card card-tight" style="display:flex; justify-content:space-between; align-items:center; gap:14px; flex-wrap:wrap; background:var(--pk-soft);">
   <div style="display:flex; align-items:center; gap:12px;">
     {% nav_icon 'security' 20 %}
     <div>

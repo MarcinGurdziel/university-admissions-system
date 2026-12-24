@@ -16,6 +16,7 @@ from .client import asynchronously
 from .media import builtin_asset_items, load_editorial_pixmap, seed_pixmap_cache
 from .pages import dialog
 from .photos import draw_cover
+from .theme import DARK_MUTED, DARK_PANEL, set_themed_style, theme_value
 from .visuals import tint
 from .widgets import BORDER, MUTED, NAVY, box, button, card, chip, combo, label, line_icon
 
@@ -107,14 +108,14 @@ class ImagePreviewBox(QWidget):
         else:
             clip.addRoundedRect(area, 10, 10)
         p.setClipPath(clip)
-        p.fillRect(area, QColor('#EAF1F8'))
+        p.fillRect(area, QColor(theme_value('#EAF1F8', DARK_PANEL)))
         if self.pixmap is not None and not self.pixmap.isNull():
             draw_cover(p, area, self.pixmap)
         elif self.avatar_variant is not None:
             from .lecturers import avatar as draw_avatar
             draw_avatar(p, area, self.avatar_variant, self.accent)
         else:
-            p.setPen(QColor(MUTED))
+            p.setPen(QColor(theme_value(MUTED, DARK_MUTED)))
             p.drawText(area, Qt.AlignmentFlag.AlignCenter, 'Brak podglądu')
         p.setClipping(False)
         p.setPen(QPen(QColor(self.accent if self.circular else BORDER), 2 if self.circular else 1))
@@ -174,11 +175,8 @@ class AssetLibraryDialog(QDialog):
         for name, btn in self.group_buttons.items():
             active = name == grp
             btn.setChecked(active)
-            btn.setStyleSheet(
-                'QPushButton { background:#003571; color:white; border:1px solid #003571; padding:6px 14px; border-radius:8px; font-weight:600; }'
-                if active else
-                'QPushButton { background:white; color:#1E2E42; border:1px solid #D4DFEC; padding:6px 14px; border-radius:8px; }'
-            )
+            btn.setProperty('secondary', not active)
+            btn.setStyleSheet('QPushButton { padding:6px 14px; }')
         while self.grid.count():
             w = self.grid.takeAt(0).widget()
             if w:
@@ -189,9 +187,7 @@ class AssetLibraryDialog(QDialog):
             tile = QFrame()
             is_cur = item['path'] == self.current
             tile.setObjectName('assetTile')
-            tile.setStyleSheet(
-                f"QFrame#assetTile {{ background:white; border:{'2px solid #003571' if is_cur else '1px solid #DCE5F0'}; border-radius:11px; }}"
-            )
+            tile.setProperty('activeAsset', is_cur)
             tl = box(tile, margins=9, spacing=6)
             preview = ImagePreviewBox(None, 112)
             preview.set_pixmap(load_editorial_pixmap(None, item['path']))
@@ -399,14 +395,15 @@ class TagChipsWidget(QWidget):
         for idx, tag in enumerate(self.tags):
             pill = QFrame()
             pill.setObjectName('tagPill')
-            pill.setStyleSheet('QFrame#tagPill { background:#EAF2FA; border:1px solid #C6D8EC; border-radius:13px; }')
             pl = box(pill, horizontal=True, margins=0, spacing=5)
             pl.setContentsMargins(11, 4, 6, 4)
             pl.addWidget(label(tag, 12, NAVY, True))
             rem = QPushButton('×')
             rem.setFixedSize(20, 20)
             rem.setCursor(Qt.CursorShape.PointingHandCursor)
-            rem.setStyleSheet('QPushButton { background:transparent; border:none; color:#53667E; font-weight:700; padding:0; min-height:18px; } QPushButton:hover { color:#B23C47; }')
+            geometry = 'background:transparent; border:none; font-weight:700; padding:0; min-height:18px;'
+            set_themed_style(rem, f'QPushButton {{ {geometry} color:#53667E; }} QPushButton:hover {{ color:#B23C47; }}',
+                             f'QPushButton {{ {geometry} color:{DARK_MUTED}; }} QPushButton:hover {{ color:#FFBBC3; }}')
             rem.setAccessibleName(f'Usuń temat {tag}')
             rem.clicked.connect(lambda _=False, i=idx: self._remove(i))
             pl.addWidget(rem)
@@ -502,7 +499,7 @@ def open_program_edit_dialog(host, program_id):
     tuition_inputs = {}
     if paid:
         t_box = QFrame()
-        t_box.setStyleSheet('QFrame { background:#F8FAFD; border:1px solid #E1EAF4; border-radius:10px; }')
+        t_box.setObjectName('tuitionPanel')
         tl = box(t_box, margins=12, spacing=8)
         tl.addWidget(label('Czesne semestralne — studia płatne w bieżącej edycji', 13, NAVY, True))
         if campaign_closed:
@@ -604,12 +601,8 @@ def open_lecturer_edit_dialog(host, person=None, default_faculty='WIiM'):
         avatar_box.setVisible(mode == 'avatar')
         photo_picker.setVisible(mode == 'photo')
         for b, m in ((btn_avatar, 'avatar'), (btn_photo, 'photo')):
-            active = m == mode
-            b.setStyleSheet(
-                'QPushButton { background:#003571; color:white; border:1px solid #003571; padding:6px 13px; border-radius:8px; font-weight:600; }'
-                if active else
-                'QPushButton { background:white; color:#1E2E42; border:1px solid #D4DFEC; padding:6px 13px; border-radius:8px; }'
-            )
+            b.setProperty('secondary', m != mode)
+            b.setStyleSheet('QPushButton { padding:6px 13px; }')
 
     btn_avatar.clicked.connect(lambda: set_portrait_mode('avatar'))
     btn_photo.clicked.connect(lambda: set_portrait_mode('photo'))
@@ -759,24 +752,34 @@ def open_dorm_edit_dialog(host, dorm):
     """Otwiera edycję domu studenckiego DS1–DS4 bezpośrednio z zakładki Akademiki."""
     closed = bool(host.data.get('campaign', {}).get('closed'))
     d = dialog(host, f"Edycja akademika · {dorm['code']}",
-               'Zmień nazwę, adres, opis lub liczbę miejsc w domu studenckim PK w Czyżynach.', 640)
+               'Nazwa, adres i opis domu widoczne w portalu kandydata.', 640)
     grid = QGridLayout()
     grid.setSpacing(10)
     grid.addWidget(label('Nazwa akademika', 11, MUTED, True), 0, 0)
     grid.addWidget(label('Liczba miejsc', 11, MUTED, True), 0, 1)
-    name_inp = QLineEdit(); _set_line(name_inp, dorm['name'])
+    name_inp = QLineEdit()
+    _set_line(name_inp, dorm['name'])
+    name_inp.setMaxLength(50)
+    name_inp.setAccessibleName('Nazwa akademika')
     seats_inp = _int_field(dorm['seats'], 1, 5000, width=120)
+    seats_inp.setAccessibleName('Liczba miejsc')
     seats_inp.setEnabled(not closed)
     grid.addWidget(name_inp, 1, 0)
     grid.addWidget(seats_inp, 1, 1)
     d.form.addLayout(grid)
     if closed:
-        d.form.addWidget(label('Edycja jest zamknięta — zmiana liczby miejsc jest zablokowana po przydziale.', 11, '#8A550B', wrap=True))
+        d.form.addWidget(label('Liczba miejsc jest zablokowana po przydziale w tej edycji.', 11, '#8A550B', wrap=True))
     d.form.addWidget(label('Adres', 11, MUTED, True))
-    addr_inp = QLineEdit(); _set_line(addr_inp, dorm['address'])
+    addr_inp = QLineEdit()
+    _set_line(addr_inp, dorm['address'])
+    addr_inp.setMaxLength(150)
+    addr_inp.setAccessibleName('Adres akademika')
     d.form.addWidget(addr_inp)
     d.form.addWidget(label('Opis akademika', 11, MUTED, True))
-    desc_inp = QTextEdit(); desc_inp.setFixedHeight(86); desc_inp.setPlainText(dorm['description'])
+    desc_inp = QTextEdit()
+    desc_inp.setFixedHeight(86)
+    desc_inp.setPlainText(dorm['description'])
+    desc_inp.setAccessibleName('Opis akademika')
     d.form.addWidget(desc_inp)
 
     def save():

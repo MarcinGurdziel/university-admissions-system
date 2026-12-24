@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QLineEdit, QMessageBox, QFileDialog, QApplication,
 from .widgets import *
 from .visuals import RoundTimeline, tint
 from .client import asynchronously
+from .theme import DARK_PANEL
 from shiboken6 import isValid
 
 DEGREES = [('I stopień', 'I'), ('II stopień', 'II'), ('Podyplomowe', 'PG')]
@@ -53,6 +54,7 @@ class WorkspacePages:
             if token != self.client.token:
                 return
             self.data, self.offers, self.threshold_rows, self.editorial = result
+            self.apply_account_theme(self.data['user'].get('theme'))
             self.sync_revision = self.data.get('revision')
             same_shell = (
                 self._shell_signature == self._compute_shell_signature()
@@ -87,7 +89,8 @@ class WorkspacePages:
                              or state['closed'] != campaign['closed'])
             if state['revision'] != self.sync_revision or phase_changed:
                 modal = QApplication.activeModalWidget()
-                if modal or self.current == 'profile':
+                editing_accounts = self.current == 'admin' and self.filters.get('admin_tab') == 'Konta i pomoc'
+                if modal or self.current == 'profile' or editing_accounts:
                     self.sync_notice.setText('Stan naboru się zmienił. Zakończ edycję i odśwież widok.')
                     self.sync_notice.show()
                     if phase_changed and hasattr(modal, 'sync_banner'):
@@ -228,7 +231,9 @@ class WorkspacePages:
             bar.setTextVisible(False)
             bar.setFixedHeight(7)
             bar.setAccessibleName(f'{name}, {value} zgłoszeń')
-            bar.setStyleSheet(f'QProgressBar {{ border:none; border-radius:3px; background:#EAF0F7; }} QProgressBar::chunk {{ border-radius:3px; background:{colors[name]}; }}')
+            style = f'QProgressBar::chunk {{ border-radius:3px; background:{colors[name]}; }}'
+            set_themed_style(bar, 'QProgressBar { border:none; border-radius:3px; background:#EAF0F7; }' + style,
+                             f'QProgressBar {{ border:none; border-radius:3px; background:{DARK_PANEL}; }}' + style)
             ranking.addWidget(bar)
         if not top:
             ranking.addWidget(label('Pojawią się po złożeniu pierwszych zgłoszeń.', 13, MUTED, wrap=True))
@@ -322,9 +327,6 @@ class WorkspacePages:
         for item in [status,mode]: item.currentIndexChanged.connect(render)
         search.textChanged.connect(on_search_changed)
         render()
-        actions=box(horizontal=True)
-        actions.addWidget(button('Eksport przyjętych',self.export,secondary=True))
-        self.content.addLayout(actions)
 
     def page_ranking(self):
         self.title('Ranking na żywo', 'Wybierz ofertę, aby zobaczyć bieżącą punktację, granicę przyjęcia i stan weryfikacji.')
@@ -661,7 +663,8 @@ class WorkspacePages:
             'Wyszukaj konto, aby pomóc w razie utraty hasła lub Authenticatora. Zmiana roli dotyczy wyłącznie kont pracowników uczelni (Komisja ↔ Administrator); konta kandydata nie można zmienić w pracownika.',
             12, MUTED, wrap=True))
         search_row = box(horizontal=True, spacing=8)
-        user_search = QLineEdit()
+        search_state = self.filters.setdefault('admin_accounts', {})
+        user_search = QLineEdit(search_state.get('query', ''))
         user_search.setPlaceholderText('Szukaj konta (e-mail, imię, nazwisko)…')
         user_search.setAccessibleName('Szukaj konta użytkownika')
         search_row.addWidget(user_search, 1)
@@ -674,17 +677,27 @@ class WorkspacePages:
         roles = combo([('Komisja rekrutacyjna', 'commission'), ('Administrator', 'admin')], 'Nowa rola pracownika')
 
         def populate_users(items):
+            selection = search_state.get('selected')
             user_map.clear()
+            users.blockSignals(True)
             users.clear()
             for u in items:
                 user_map[u['id']] = u
                 suffix = ' · 2FA' if u.get('totp_enabled') else ''
+                if not u.get('is_active', True):
+                    suffix += ' · zablokowane'
                 users.addItem(f"{u['email']} • {u['first_name']} {u['last_name']} ({u['role_label']}{suffix})", u['id'])
+            if selection is not None and users.findData(selection) >= 0:
+                users.setCurrentIndex(users.findData(selection))
+            users.blockSignals(False)
             update_rescue_buttons()
 
         def search_users():
             from urllib.parse import quote
+            if not isValid(user_search):
+                return
             q = user_search.text().strip()
+            search_state['query'] = q
             path = f'/users?q={quote(q)}' if q else '/users'
             self.run(lambda: self.client.request(path), lambda items: populate_users(items) if isValid(users) else None, 'Wyszukiwanie kont…')
 
@@ -740,8 +753,72 @@ class WorkspacePages:
         rescue_row.addStretch()
         l.addLayout(rescue_row)
 
+        def moderate(remove_only=False):
+            account = user_map.get(users.currentData())
+            if not account:
+                return
+            active = account.get('is_active', True)
+            action = ('admin_remove_application' if remove_only else
+                      'admin_block_account' if active else 'admin_unblock_account')
+            title = ('Usuń lub wycofaj zgłoszenie' if remove_only else
+                     'Zablokuj konto' if active else 'Odblokuj konto')
+
+            def open_dialog(apps):
+                if remove_only and not apps:
+                    QMessageBox.information(self, title, 'To konto nie ma zgłoszeń w wybranej edycji.')
+                    return
+                d = dialog(self, title, account['email'], 560)
+                if action == 'admin_block_account':
+                    d.form.addWidget(label('Blokada kończy wszystkie sesje i uniemożliwia ponowne logowanie.', 13, MUTED, wrap=True))
+                choices = None
+                if apps:
+                    rows = [(f"{a['name']} · {a['degree']} · {a['mode']} · {a['status']}", a['id']) for a in apps]
+                    choices = combo(rows if remove_only else [('Zachowaj zgłoszenia', None)] + rows, 'Zgłoszenie')
+                    d.form.addWidget(choices)
+                    d.form.addWidget(label(
+                        'Zgłoszenie z opublikowanej listy zostanie wycofane z bieżącego naboru. Zamknięte rozstrzygnięcia pozostają w archiwum.',
+                        13, MUTED, wrap=True,
+                    ))
+                reason = field(d.form, 'Powód operacji')
+                reason.setMaxLength(500)
+
+                def save():
+                    payload = {'action': action, 'user_id': account['id'], 'reason': reason.text()}
+                    if choices is not None and choices.currentData() is not None:
+                        payload['id'] = choices.currentData()
+                    if 'id' in payload and QMessageBox.question(
+                        d, title, 'Potwierdzasz usunięcie lub wycofanie wybranego zgłoszenia?',
+                    ) != QMessageBox.StandardButton.Yes:
+                        return
+
+                    def completed(response):
+                        messages = {'deleted': 'Zgłoszenie usunięte.', 'withdrawn': 'Zgłoszenie wycofane.'}
+                        status = ('Konto zablokowane.' if action == 'admin_block_account' else
+                                  'Konto odblokowane.' if action == 'admin_unblock_account' else '')
+                        QMessageBox.information(self, title, ' '.join(filter(None, (status, messages.get(response.get('result'))))))
+
+                    self.mutate(payload, d, done=completed)
+
+                d.buttons.addWidget(button(title, save, danger=action != 'admin_unblock_account'))
+                d.exec()
+
+            if account['role'] == 'candidate' and action != 'admin_unblock_account':
+                path = f"/users/{account['id']}/applications{self.campaign_query()}"
+                self.run(lambda: self.client.request(path), open_dialog, 'Pobieranie zgłoszeń konta…')
+            else:
+                open_dialog([])
+
+        moderation_row = box(horizontal=True, spacing=8)
+        block_btn = button('Zablokuj konto…', moderate, danger=True)
+        remove_app_btn = button('Usuń lub wycofaj zgłoszenie…', lambda: moderate(True), secondary=True)
+        moderation_row.addWidget(block_btn)
+        moderation_row.addWidget(remove_app_btn)
+        moderation_row.addStretch()
+        l.addLayout(moderation_row)
+
         def update_rescue_buttons():
             u = user_map.get(users.currentData())
+            search_state['selected'] = users.currentData()
             is_other = bool(u and u['id'] != self.data['user']['id'])
             is_staff = bool(u and u['role'] in ('commission', 'admin'))
             can_change_role = is_other and is_staff
@@ -764,9 +841,15 @@ class WorkspacePages:
             reset_code_btn.setEnabled(is_other)
             revoke_btn.setEnabled(is_other)
             disable_totp_btn.setEnabled(is_other and bool(u.get('totp_enabled')))
+            block_btn.setEnabled(is_other)
+            block_btn.setText('Odblokuj konto…' if u and not u.get('is_active', True) else 'Zablokuj konto…')
+            remove_app_btn.setEnabled(is_other and u['role'] == 'candidate')
 
         users.currentIndexChanged.connect(update_rescue_buttons)
-        populate_users(self.data['users'])
+        if search_state.get('query'):
+            QTimer.singleShot(0, search_users)
+        else:
+            populate_users(self.data['users'])
         acc_lay.addWidget(f)
 
         new_staff_card, new_staff = card(16)
@@ -821,10 +904,11 @@ class WorkspacePages:
         own_sec_card, own_sec = card(16)
         own_row = box(horizontal=True, spacing=12)
         own_col = box(spacing=2)
-        own_col.addWidget(label('Bezpieczeństwo mojego konta (2FA)', 15, NAVY, True))
-        own_col.addWidget(label('Konfiguracja aplikacji Authenticator (TOTP) i kodu odzyskiwania dla zalogowanego administratora.', 12, MUTED, wrap=True))
+        own_col.addWidget(label('Ustawienia mojego konta', 15, NAVY, True))
         own_row.addLayout(own_col, 1)
+        own_row.addWidget(button('Wygląd…', self.appearance_dialog, secondary=True))
         own_row.addWidget(button('Ustawienia 2FA…', self.security, secondary=True))
+        own_row.addWidget(button('Zmień hasło…', self.change_password_dialog, secondary=True))
         own_sec.addLayout(own_row)
         acc_lay.addWidget(own_sec_card)
         tabs.addTab(acc_tab, 'Konta i pomoc')

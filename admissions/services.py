@@ -17,6 +17,10 @@ from .campus import ACCOUNTS, ADAPCIAK, DELTA, DEPARTMENT_PLANS, SCHEDULES, WELC
 from .mailing import record_notifications
 
 
+BATCH_OPERATION_LIMIT = 250
+REAPPLICATION_STATUSES = frozenset({'waitlist', 'expired', 'withdrawn', 'rejected'})
+
+
 def current_campaign():
     return Campaign.objects.order_by('-start', '-id').first()
 
@@ -62,6 +66,17 @@ def notify(user, title, message):
     record_notifications([Notification(user=user, title=title, message=message)])
 
 
+def application_notice(app, title, message):
+    return Notification(
+        user_id=app.candidate_id, title=title, message=message,
+        destination=Notification.Destination.APPLICATION, target_application=app,
+    )
+
+
+def notify_application(app, title, message):
+    record_notifications([application_notice(app, title, message)])
+
+
 def student_card_period(campaign):
     year = timezone.localtime(campaign.start).year
     return date(year, 10, 1), date(year + 1, 4, 1) - timedelta(days=1)
@@ -72,6 +87,15 @@ def active_round(offer):
     if 'rounds' in getattr(offer.campaign, '_prefetched_objects_cache', {}):
         return next((r for r in offer.campaign.rounds.all() if r.degree == offer.degree and r.start <= now < r.end), None)
     return Round.objects.filter(campaign=offer.campaign, degree=offer.degree, start__lte=now, end__gt=now).first()
+
+
+def next_application_round(app):
+    """Pierwsza późniejsza tura tego kierunku, w której zapisy trwają lub dopiero się rozpoczną."""
+    offer = app.offer
+    if app.status not in REAPPLICATION_STATUSES or offer.campaign.closed or offer.state != 'open':
+        return None
+    return offer.campaign.rounds.filter(degree=offer.degree, number__gt=app.round.number,
+                                        application_end__gt=offer.campaign.now()).order_by('start').first()
 
 
 def check_open(offer, round_):
@@ -123,12 +147,17 @@ def locked_application(app_id, user, staff=False):
     """Blokuje łańcuch kampania → oferta → zgłoszenie i weryfikuje uprawnienia właściciela lub komisji."""
     offer_id = Application.objects.values_list('offer_id', flat=True).get(pk=app_id)
     offer = locked_offer(offer_id)
-    app = Application.objects.select_for_update().select_related('candidate', 'round').get(pk=app_id)
+    app = Application.objects.select_for_update(of=('self',)).select_related('candidate', 'round').get(pk=app_id)
     app.offer = offer
     if staff:
         require_staff(user)
     elif app.candidate_id != user.id or user.role != 'candidate':
         raise PermissionDenied('To zgłoszenie nie należy do Ciebie.')
+    else:
+        candidate = User.objects.select_for_update(no_key=True).get(pk=user.pk)
+        if not candidate.is_active:
+            raise PermissionDenied('To konto jest zablokowane.')
+        app.candidate = candidate
     return app
 
 
@@ -178,6 +207,8 @@ def create_application(user, offer_id):
     if user.role != 'candidate':
         raise PermissionDenied('Zgłoszenia składa kandydat.')
     offer = locked_offer(offer_id)
+    if not User.objects.select_for_update(no_key=True).values_list('is_active', flat=True).get(pk=user.pk):
+        raise PermissionDenied('To konto jest zablokowane.')
     round_ = active_round(offer)
     existing = Application.objects.filter(candidate=user, offer=offer).first()
     if existing:
@@ -243,7 +274,7 @@ def submit(user, app_id, expected_round=None):
     app.revision += 1
     app.save()
     audit(user, 'application.submitted', app.public_id, revision=app.revision, round=round_.number)
-    notify(user, 'Zgłoszenie zostało złożone', f'{app.offer.program.name}: komisja sprawdzi dokumenty i opłatę.')
+    notify_application(app, 'Zgłoszenie zostało złożone', f'{app.offer.program.name}: komisja sprawdzi dokumenty i opłatę.')
     return app
 
 
@@ -325,12 +356,14 @@ def review(user, app_id, data):
     app.save()
     audit(user, f'application.{action}', app.public_id, reason=feedback, revision=app.revision,
           bonus_points=app.bonus_points, bonus_category=app.bonus_category)
-    notify(app.candidate, 'Weryfikacja zgłoszenia', f'{app.offer.program.name}: {app.get_status_display()}. {feedback}')
+    notify_application(app, 'Weryfikacja zgłoszenia', f'{app.offer.program.name}: {app.get_status_display()}. {feedback}')
     return app
 
 
-def calculate(app):
-    """Wylicza wynik punktowy zgłoszenia na podstawie zamrożonej migawki wejściowej oraz ocen komisji."""
+def calculate(app, *, profile_input=None):
+    """Liczy wynik z migawki i ocen komisji albo podgląd z aktualnego profilu."""
+    if profile_input is not None:
+        return STRATEGIES[app.offer.degree].calculate(profile_input)
     data = dict(app.input_snapshot)
     data.update(bonus_approved=app.bonus_approved, bonus_points=app.bonus_points,
                 excellent_portfolio=app.offer.portfolio_bonus and app.portfolio_grade == 'excellent',
@@ -421,8 +454,10 @@ def publish(user, offer_id, reason='', correction=None, expected_round=None, rej
                                     decision=decision, explanation=evidence))
         # Skorygowany ranking może cofnąć wcześniej potwierdzone miejsce; zmiana jest jawna i powiadamiana.
         app.status = 'confirmed' if app.status == 'confirmed' and decision == 'qualified' else decision
-        notifications.append(Notification(user_id=app.candidate_id, title='Opublikowano wyniki',
-                             message=f'{offer.program.name}: {app.get_status_display()}. Wersja listy {pub.version}. {reason}'))
+        notifications.append(application_notice(
+            app, 'Opublikowano wyniki',
+            f'{offer.program.name}: {app.get_status_display()}. Wersja listy {pub.version}. {reason}',
+        ))
     RankingEntry.objects.bulk_create(entries, batch_size=250)
     Application.objects.bulk_update(apps, ['status'], batch_size=250)
     record_notifications(notifications)
@@ -434,7 +469,11 @@ def publish(user, offer_id, reason='', correction=None, expected_round=None, rej
 @transaction.atomic
 def candidate_decision(user, app_id, action):
     """Obsługuje decyzję kandydata po publikacji lub w trakcie tury: potwierdzenie, wycofanie lub kolejną turę."""
-    app = locked_application(app_id, user)
+    return _apply_candidate_decision(user, locked_application(app_id, user), action)
+
+
+def _apply_candidate_decision(user, app, action):
+    """Stosuje decyzję do już zablokowanego zgłoszenia z zatwierdzonym aktorem."""
     if action == 'confirm':
         if app.status == 'confirmed':
             return app
@@ -446,14 +485,23 @@ def candidate_decision(user, app_id, action):
             return app
         if app.status in ['canceled', 'expired'] or app.offer.campaign.closed:
             raise ValidationError('Ta rekrutacja jest już zakończona.')
+        if app.status == 'draft':
+            app.submitted_at = None
         app.status = 'withdrawn'
     elif action == 'continue':
         round_ = active_round(app.offer)
         check_open(app.offer, round_)
-        if app.status not in ['waitlist', 'expired', 'withdrawn', 'rejected'] or round_.number <= app.round.number:
+        if app.status not in REAPPLICATION_STATUSES or round_.number <= app.round.number:
             raise ValidationError('Ponowne zgłoszenie jest dostępne w kolejnej turze.')
         app.round, app.status = round_, 'draft'
+        app.submitted_at = None
+        app.payment_amount = None
         app.payment_approved = False
+        app.portfolio_grade = 'none'
+        app.bonus_approved = False
+        app.bonus_points = 0
+        app.bonus_category = ''
+        app.reviewed_by = None
         app.feedback = ''
     else:
         raise ValidationError('Nieznana czynność.')
@@ -481,7 +529,7 @@ def move_clock(user, campaign_id, target):
             for app in offer.applications.filter(round=round_, status='qualified'):
                 app.status = 'expired'
                 app.save(update_fields=['status'])
-                notify(app.candidate, 'Termin potwierdzenia minął', f'{offer.program.name}: miejsce nie zostało potwierdzone.')
+                notify_application(app, 'Termin potwierdzenia minął', f'{offer.program.name}: miejsce nie zostało potwierdzone.')
     previous_time = campaign.now()
     campaign.demo_clock = target
     campaign.save(update_fields=['demo_clock'])
@@ -492,8 +540,8 @@ def move_clock(user, campaign_id, target):
             active = offer.applications.filter(round=round_, status__in=['submitted', 'correction', 'verified', 'qualified']).count()
             if confirmed + active < offer.minimum:
                 for app in offer.applications.exclude(status__in=['withdrawn', 'rejected', 'canceled', 'draft']):
-                    notify(app.candidate, 'Zainteresowanie ofertą poniżej minimum',
-                           f'{offer.program.name}: potwierdzone miejsca i aktywne zgłoszenia są poniżej minimum {offer.minimum}. Nabór wciąż trwa.')
+                    notify_application(app, 'Zainteresowanie ofertą poniżej minimum',
+                                       f'{offer.program.name}: potwierdzone miejsca i aktywne zgłoszenia są poniżej minimum {offer.minimum}. Nabór wciąż trwa.')
     if target == campaign.end:
         finalize(user, campaign.id)
     return campaign
@@ -519,8 +567,7 @@ def finalize(user, campaign_id):
         if offer.state == 'canceled':
             applications.update(status='canceled')
         text = f'{offer.program.name}: {offer.get_state_display()}. Potwierdzone miejsca: {count}.'
-        record_notifications([Notification(user_id=user_id, title='Zakończenie rekrutacji', message=text)
-                              for user_id in applications.values_list('candidate_id', flat=True)])
+        record_notifications([application_notice(app, 'Zakończenie rekrutacji', text) for app in applications])
         if offer.state == 'launched' and offer.degree in ['I','II']:
             schedule = DEPARTMENT_PLANS.get(offer.program.faculty.code,SCHEDULES)
             text = (f'Gratulacje! Uruchomiono kierunek {offer.program.name}. '
@@ -528,8 +575,8 @@ def finalize(user, campaign_id):
                     f'Plan zajęć i informacje dla studentów: {schedule} '
                     f'Aktywacja uczelnianego konta Teams i Outlook: {ACCOUNTS} Delta: {DELTA} Adapciak: {ADAPCIAK}')
             record_notifications([
-                Notification(user_id=id_, title=WELCOME_NOTIFICATION, message=text)
-                for id_ in applications.filter(status='confirmed').values_list('candidate_id',flat=True)
+                application_notice(app, WELCOME_NOTIFICATION, text)
+                for app in applications.filter(status='confirmed')
             ])
         audit(user, 'offer.finalized', offer.id, state=offer.state, confirmed=count)
     from .housing import allocate_dorms
@@ -584,7 +631,7 @@ def take_oath(user, app_id, accepted):
     app.student_number = f'PK-DEMO-{app.offer.campaign.start.year}-{app.id:06}'
     app.save(update_fields=['sworn_at', 'student_number', 'oath_photo'])
     audit(user, 'enrollment.oath', app.public_id, text=OATH_TEXT, student_number=app.student_number)
-    notify(user, 'Witaj w społeczności akademickiej!', f'{app.offer.program.name}: ślubowanie zapisane. Twój podgląd legitymacji jest już dostępny.')
+    notify_application(app, 'Witaj w społeczności akademickiej!', f'{app.offer.program.name}: ślubowanie zapisane. Twój podgląd legitymacji jest już dostępny.')
     return app
 
 
@@ -627,8 +674,9 @@ def batch_operation(user, operation, identifiers, data, preview=False):
         raise ValidationError('Nieznana operacja zbiorcza.')
     if operation == 'confirm_demo':
         require_staff(user, admin=True)
-    if not isinstance(identifiers, list) or not identifiers or len(identifiers) > 250 or any(type(i) is not int or not 0 < i < 2**63 for i in identifiers):
-        raise ValidationError('Wybierz od 1 do 250 pozycji.')
+    if (not isinstance(identifiers, list) or not 1 <= len(identifiers) <= BATCH_OPERATION_LIMIT
+            or any(type(i) is not int or not 0 < i < 2**63 for i in identifiers)):
+        raise ValidationError(f'Wybierz od 1 do {BATCH_OPERATION_LIMIT} pozycji.')
     results = []
     with transaction.atomic():
         for ident in sorted(set(identifiers)):
@@ -661,7 +709,7 @@ def batch_operation(user, operation, identifiers, data, preview=False):
                         else:
                             if not app.candidate.is_demo or app.offer.campaign.demo_clock is None:
                                 raise ValidationError('Zbiorcze potwierdzenie jest dostępne tylko dla kont demonstracyjnych.')
-                            candidate_decision(app.candidate, ident, 'confirm')
+                            _apply_candidate_decision(app.candidate, app, 'confirm')
                             audit(user, 'demo.place_confirmed', app.public_id)
                             message = 'Potwierdzono miejsce konta demonstracyjnego'
                     results.append({'id': ident, 'subject': subject, 'ok': True, 'message': message})

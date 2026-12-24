@@ -7,7 +7,7 @@
     <h1 class="page-title">Poznaj wykładowców</h1>
     <p class="page-desc">Wybierz wydział i poznaj przykładowe (fikcyjne) sylwetki prowadzących z mapą tematów badań i ćwiczeniami ze studiów.</p>
   </div>
-  <div class="btn-row" style="flex-shrink:0;">
+  <div class="btn-row">
     <span class="chip chip-warn">Sylwetki demonstracyjne (fikcyjne)</span>
     <a class="btn btn-secondary btn-sm" href="{{ staff_data.repository.url }}" target="_blank" rel="noopener noreferrer">
       {% nav_icon 'external' 14 %} Publiczne źródło {{ staff_data.repository.name }}
@@ -18,15 +18,15 @@
 {{ staff_data|json_script:"staff-data-json" }}
 {{ faculty_marks_svg|json_script:"faculty-marks-svg-json" }}
 
-<div x-data="lecturerExplorer()" x-init="init()">
-  <div class="faculty-selector-row" role="tablist" aria-label="Wybór wydziału">
+<div class="faculty-accent" x-data="lecturerExplorer()" x-init="init()"
+     :style="`--faculty-color:${currentFaculty?.color || '#003571'};`">
+  <div class="faculty-selector-row" role="group" aria-label="Wybór wydziału">
     <template x-for="fac in data.faculties" :key="fac.code">
-      <button type="button" class="faculty-tile"
-              :style="faculty === fac.code
-                ? `border-color:${fac.color}; border-width:2px; background:${fac.color}12; color:${fac.color};`
-                : `color:${fac.color};`"
+      <button type="button" class="faculty-tile faculty-accent faculty-ink"
+              :style="`--faculty-color:${fac.color};`"
+              :aria-pressed="String(faculty === fac.code)"
               @click="pickFaculty(fac.code)">
-        <div x-html="facultyMarkSvg(fac.code, fac.color, 34)"></div>
+        <div x-html="facultyMarkSvg(fac.code, 34)"></div>
         <span x-text="fac.code"></span>
       </button>
     </template>
@@ -37,16 +37,14 @@
       <div class="lecturer-faculty-title" x-text="currentFaculty?.name"></div>
 
       <div style="display:flex; flex-direction:column; align-items:center; margin:4px 0 0;">
-        <div :style="`padding:12px 18px; border-radius:14px; background:${currentFaculty?.color || '#003571'}16; border:1.5px solid ${currentFaculty?.color || '#003571'}40;`"
-             x-html="facultyMarkSvg(currentFaculty?.code, currentFaculty?.color, 44)"></div>
-        <div style="width:100%; max-width:440px;" x-html="branchConnectorSvg(peopleInFaculty.length, currentFaculty?.color || '#003571')"></div>
+        <div class="lecturer-faculty-mark faculty-tint" x-html="facultyMarkSvg(currentFaculty?.code, 44)"></div>
+        <div style="width:100%; max-width:440px;" x-html="branchConnectorSvg(peopleInFaculty.length)"></div>
       </div>
 
       <div class="lecturer-cards-row">
         <template x-for="person in peopleInFaculty" :key="person.id">
           <button type="button" class="lecturer-btn"
-                  :class="{ active: selectedId === person.id }"
-                  :style="selectedId === person.id ? `border-color:${currentFaculty.color}; background:${currentFaculty.color}0D;` : ''"
+                  :aria-pressed="String(selectedId === person.id)"
                   @click="selectedId = person.id">
             <div class="lecturer-avatar-slot">
               <template x-if="person.photo_url">
@@ -58,7 +56,7 @@
               </template>
             </div>
             <span class="lecturer-btn-name" x-text="person.name"></span>
-            <span class="lecturer-btn-focus" :style="`color:${currentFaculty.color};`" x-text="person.focus"></span>
+            <span class="lecturer-btn-focus faculty-ink" x-text="person.focus"></span>
           </button>
         </template>
       </div>
@@ -73,7 +71,7 @@
           </template>
           <div style="min-width:0;">
             <div class="btn-row" style="margin-bottom:6px;">
-              <span class="chip" :style="`background:${currentFaculty.color}18; color:${currentFaculty.color};`" x-text="selectedPerson.program"></span>
+              <span class="chip faculty-tint" x-text="selectedPerson.program"></span>
               <span class="chip chip-muted" x-text="`Semestr ${selectedPerson.semester} · ${selectedPerson.course}`"></span>
             </div>
             <h2 style="margin:0; font-size:24px; color:var(--pk-navy);" x-text="selectedPerson.name"></h2>
@@ -82,11 +80,11 @@
         <p style="margin:0 0 14px; font-size:14px; color:var(--pk-text);" x-text="selectedPerson.bio"></p>
 
         <div class="grid-2" style="gap:12px; margin-bottom:14px;">
-          <div class="card card-tight" style="margin:0; background:#F8FAFD;">
+          <div class="card card-tight" style="margin:0; background:var(--pk-soft);">
             <div style="font-size:11.5px; font-weight:700; color:var(--pk-muted); margin-bottom:4px;">Przykładowe zajęcia</div>
             <div style="font-size:13px;" x-text="selectedPerson.exercise"></div>
           </div>
-          <div class="card card-tight" style="margin:0; background:#F8FAFD;">
+          <div class="card card-tight" style="margin:0; background:var(--pk-soft);">
             <div style="font-size:11.5px; font-weight:700; color:var(--pk-muted); margin-bottom:4px;">Przykładowy dorobek (ilustracyjny)</div>
             <template x-for="w in selectedPerson.works" :key="w.title">
               <div>
@@ -99,10 +97,10 @@
 
         <div style="margin-bottom:14px;">
           <div style="font-size:11.5px; font-weight:700; color:var(--pk-muted); margin-bottom:6px;">Mapa specjalizacji i tematów badań</div>
-          <div x-html="researchMapSvg(selectedPerson.themes || [], currentFaculty.color)"></div>
+          <div x-html="researchMapSvg(selectedPerson.themes || [])"></div>
         </div>
 
-        <blockquote style="margin:0; padding:12px 16px; border-left:4px solid #D7AF62; background:#FCFBF7; border-radius:0 10px 10px 0; font-style:italic; color:var(--pk-text);">
+        <blockquote class="lecturer-quote">
           „<span x-text="selectedPerson.quote"></span>”
         </blockquote>
       </div>
@@ -140,29 +138,29 @@ function lecturerExplorer() {
       const list = this.peopleInFaculty;
       this.selectedId = list.length ? list[0].id : '';
     },
-    facultyMarkSvg(code, color, size) {
+    facultyMarkSvg(code, size) {
       const inner = MARK_MAP[code] || MARK_MAP.WIiM;
-      return `<svg width="${size}" height="${size}" viewBox="0 0 46 46" fill="none" stroke="${color || '#003571'}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+      return `<svg width="${size}" height="${size}" viewBox="0 0 46 46" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
     },
-    branchConnectorSvg(count, color) {
+    branchConnectorSvg(count) {
       const n = Math.max(1, Math.min(count || 1, 4));
       const xs = n === 1 ? [180] : Array.from({ length: n }, (_, i) => Math.round(360 * (i + 0.5) / n));
-      const paths = xs.map(x => `<path d="M180,0 C180,18 ${x},14 ${x},36" fill="none" stroke="${color}" stroke-opacity="0.48" stroke-width="2" stroke-dasharray="5 4"/>`).join('');
+      const paths = xs.map(x => `<path d="M180,0 C180,18 ${x},14 ${x},36" fill="none" stroke="var(--accent-text)" stroke-opacity="0.48" stroke-width="2" stroke-dasharray="5 4"/>`).join('');
       return `<svg width="100%" height="36" viewBox="0 0 360 36" preserveAspectRatio="none" aria-hidden="true" style="display:block;">${paths}</svg>`;
     },
-    researchMapSvg(themes, color) {
+    researchMapSvg(themes) {
       const rows = themes.slice(0, 3);
       const ys = rows.length === 1 ? [58] : rows.length === 2 ? [36, 80] : [22, 58, 94];
       const branches = rows.map((label, i) => {
         const y = ys[i];
-        return `<path d="M84,58 C126,58 124,${y} 164,${y}" fill="none" stroke="${color}" stroke-opacity="0.45" stroke-width="2"/>
-          <rect x="164" y="${y - 14}" width="320" height="28" rx="14" fill="${color}16" stroke="${color}55" stroke-width="1"/>
-          <text x="178" y="${y + 4}" font-size="12" font-weight="600" fill="#1D2D46">${esc(label)}</text>`;
+        return `<path d="M84,58 C126,58 124,${y} 164,${y}" fill="none" stroke="var(--accent-text)" stroke-opacity="0.45" stroke-width="2"/>
+          <rect x="164" y="${y - 14}" width="320" height="28" rx="14" fill="var(--accent-surface)" stroke="var(--accent-text)" stroke-opacity=".4" stroke-width="1"/>
+          <text x="178" y="${y + 4}" font-size="12" font-weight="600" fill="var(--pk-text)">${esc(label)}</text>`;
       }).join('');
-      return `<svg viewBox="0 0 495 116" width="100%" style="max-height:122px; background:#FAFCFF; border:1px solid #E4ECF5; border-radius:12px;" aria-hidden="true">
+      return `<svg class="lecturer-research-map" viewBox="0 0 495 116" width="100%" aria-hidden="true">
         ${branches}
-        <circle cx="52" cy="58" r="32" fill="${color}" fill-opacity="0.14" stroke="${color}" stroke-width="2"/>
-        <text x="52" y="62" text-anchor="middle" font-size="11" font-weight="800" fill="${color}" letter-spacing="0.05em">POMYSŁ</text>
+        <circle cx="52" cy="58" r="32" fill="var(--accent-surface)" stroke="var(--accent-text)" stroke-width="2"/>
+        <text x="52" y="62" text-anchor="middle" font-size="11" font-weight="800" fill="var(--accent-text)" letter-spacing="0.05em">POMYSŁ</text>
       </svg>`;
     },
     avatarSvg(variant, accent, size) {

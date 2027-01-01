@@ -205,7 +205,7 @@ class WebClientApp:
             top_auth = (
                 f'<a class="btn btn-secondary btn-sm" href="/bezpieczenstwo" aria-label="Ustawienia konta">'
                 f'<span class="client-account-name">{uname} · {role_lbl}</span><span class="client-account-short">Konto</span></a>'
-                f'<form method="post" action="/wyloguj" style="display:inline;margin:0;">'
+                f'<form method="post" action="/client/wyloguj" style="display:inline;margin:0;">'
                 f'<input type="hidden" name="csrf" value="{_esc(csrf)}">'
                 f'<button type="submit" class="btn btn-secondary btn-sm">Wyloguj</button></form>'
             )
@@ -609,7 +609,7 @@ class WebClientApp:
             )
             return self._html(start_response, 'Logowanie', body, csrf=csrf, extra_headers=extra_hdrs)
 
-        if path == '/wyloguj' and method == 'POST':
+        if path in ('/wyloguj', '/client/wyloguj') and method == 'POST':
             form = self._read_form(environ)
             if not form.get('csrf') or form.get('csrf') != csrf:
                 return self._send(start_response, 403, b'Invalid CSRF token', 'text/plain; charset=utf-8')

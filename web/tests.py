@@ -111,7 +111,7 @@ class WebPortalTests(TestCase):
 
     def test_public_stylesheet_can_be_compressed_and_revalidated(self):
         path = '/static/web/css/app.css'
-        plain = self.client.get(path, HTTP_ACCEPT_ENCODING='gzip;q=0')
+        plain = self.client.get(path, HTTP_ACCEPT_ENCODING='identity')
         compressed = self.client.get(path, HTTP_ACCEPT_ENCODING='gzip')
         self.assertEqual(compressed.status_code, 200)
         self.assertEqual(compressed['Content-Encoding'], 'gzip')
@@ -1021,14 +1021,21 @@ class WebPortalTests(TestCase):
                 pass
             self.assertEqual(len(captured), 0)
 
-            # Zatwierdzona akcja emituje kopertę zdarzenia zawierającą schema_version oraz klucz partycji
+            # Zatwierdzona akcja emituje kopertę zdarzenia zawierającą schema_version oraz klucz partycji,
+            # przy jednoczesnym odcięciu pól PII z ładunku Kafka (zachowanych w admissions_auditevent).
             with self.captureOnCommitCallbacks(execute=True):
-                services.audit(admin_user, 'publication.created', '42', round=1)
+                services.audit(
+                    admin_user, 'publication.created', '42',
+                    round=1, email='jan@demo.local', reason='Prywatny opis', student_number='2027-001',
+                )
             self.assertEqual(len(captured), 1)
             self.assertEqual(captured[0]['topic'], 'pk.admissions.rankings')
             self.assertEqual(captured[0]['schema_version'], '1.0')
             self.assertEqual(captured[0]['entity'], '42')
             self.assertEqual(captured[0]['source_service'], 'pk-admissions-core')
+            self.assertEqual(captured[0]['payload'], {'round': 1})
+            audit_row = AuditEvent.objects.get(pk=captured[0]['audit_id'])
+            self.assertEqual(audit_row.details.get('reason'), 'Prywatny opis')
         finally:
             kafka_events.set_test_sink(None)
 

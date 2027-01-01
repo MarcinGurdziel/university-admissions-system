@@ -34,8 +34,9 @@ SOURCE_TYPES = {
 EXTENSIONLESS_ALLOWED = {'Dockerfile', 'VERSION'}
 PRIVATE_PARTS = {
     'private', 'raporty-prywatne', 'sources', 'validation', 'runtime', 'results',
-    'tmp', 'backups', 'dist', 'build', 'vendor', '__pycache__',
+    'tmp', 'backups', 'dist', 'build', '__pycache__',
 }
+PRIVATE_TOP_PARTS = {'vendor'}
 PRIVATE_NAMES = {'readme-marcin.md', 'uzasadnienia-i-dowody.md', 'local.json'}
 
 
@@ -58,10 +59,12 @@ def public_files():
     yield from public_assets()
     for folder, extensions in SOURCE_TYPES.items():
         for source in sorted((ROOT / folder).rglob('*')):
-            parts = {part.lower() for part in source.relative_to(ROOT).parts}
+            rel_parts = tuple(part.lower() for part in source.relative_to(ROOT).parts)
+            parts = set(rel_parts)
             allowed_name = source.suffix.lower() in extensions or (folder == 'microservices' and source.name in EXTENSIONLESS_ALLOWED)
             if (allowed_name and source.is_file()
                     and not source.is_symlink() and source.resolve() == source
+                    and rel_parts[0] not in PRIVATE_TOP_PARTS
                     and not parts & PRIVATE_PARTS
                     and source.name.lower() not in PRIVATE_NAMES
                     and not any(part.startswith('.') for part in parts)):

@@ -26,11 +26,30 @@ TOPIC_ROUTES = (
     (('editorial.', 'program.'), 'pk.admissions.editorial'),
 )
 DEFAULT_TOPIC = 'pk.admissions.audit'
+# Pola PII i wolne komentarze wycinane z koperty Kafka (Privacy by Design, ZBD §13.6);
+# pełne `details` (w tym `reason` wymagane przez F18/F22) pozostają wyłącznie w `admissions_auditevent`.
+_PII_PAYLOAD_KEYS = frozenset({
+    'email', 'reason', 'feedback', 'student_number', 'pesel', 'phone',
+    'address', 'first_name', 'last_name', 'password', 'body', 'message', 'note',
+})
 
 _LOCK = Lock()
 _PRODUCER = None
 _PRODUCER_BACKEND = None
 _TEST_SINK = None
+
+
+def _sanitize_payload(value):
+    """Rekurencyjnie usuwa z ładunku Kafka pola mogące zawierać dane osobowe lub wolny tekst."""
+    if isinstance(value, dict):
+        return {
+            key: _sanitize_payload(item)
+            for key, item in value.items()
+            if str(key).strip().lower() not in _PII_PAYLOAD_KEYS
+        }
+    if isinstance(value, list):
+        return [_sanitize_payload(item) for item in value]
+    return value
 
 
 def topic_for_action(action):
@@ -59,7 +78,7 @@ def build_envelope(*, action, entity, actor_id=None, actor_role='', details=None
         'actor_id': actor_id,
         'actor_role': str(actor_role or ''),
         'audit_id': audit_id,
-        'payload': details if isinstance(details, dict) else {},
+        'payload': _sanitize_payload(details) if isinstance(details, dict) else {},
     }
 
 

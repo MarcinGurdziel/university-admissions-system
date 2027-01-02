@@ -1,9 +1,9 @@
-"""pk-notification-audit — niezależny mikroserwis konsumenta Kafka, powiadomień i dziennika audytu.
+"""Serwis powiadomień i audytu (`pk-notification-audit`) — niezależny rejestr zdarzeń rekrutacyjnych.
 
-Posiada własną dedykowaną bazę danych (wzorzec Database per Service) i udostępnia
-punkty końcowe REST telemetrii oraz zapytań za bramą pk-api-gateway pod /events/*.
-Wrażliwe trasy (/events/ingest, /events/recent, /events/dlq) wymuszają autoryzację
-wewnętrzną w trybie fail-closed przez nagłówek X-Internal-Token (Zero-Trust).
+Odpowiada za odbieranie zdarzeń z kolejki Apache Kafka (np. złożenie wniosku, publikacja
+rankingu, wniosek o akademik), ich trwały i odporny na duplikaty zapis w osobnej bazie danych
+oraz udostępnianie statystyk i ostatnich wpisów dla bramy `pk-api-gateway` pod `/events/*`.
+Wszystkie wrażliwe punkty końcowe wymagają wewnętrznego tokenu bezpieczeństwa (`X-Internal-Token`).
 """
 import hmac
 from http import HTTPStatus
@@ -52,6 +52,7 @@ class NotificationAuditApp:
         path = environ.get('PATH_INFO', '/') or '/'
         query = {k: v[0] for k, v in parse_qs(environ.get('QUERY_STRING', '')).items()}
 
+        # Punkt kontrolny zdrowia usługi (dostępny bez tokenu na potrzeby monitoringu kontenerów).
         if path == '/events/health':
             return self._json(start_response, 200, {
                 'ready': True,
@@ -65,6 +66,7 @@ class NotificationAuditApp:
                 'subscribed_topics': list(SUBSCRIBED_TOPICS),
             })
 
+        # Zabezpieczony odczyt ostatnich zdarzeń (brama API zawęża zapytania kandydatów do ich własnego actor_id).
         if path == '/events/recent' and method == 'GET':
             if not self._has_internal_token(environ):
                 return self._json(start_response, 403, {'detail': 'Brak autoryzacji wewnętrznej dla odczytu zdarzeń.'})
@@ -95,6 +97,7 @@ class NotificationAuditApp:
                 'entries': self.store.dlq_entries(),
             })
 
+        # Wewnętrzny mostek HTTP do bezpośredniego przyjmowania zdarzeń z głównego serwisu rekrutacji (fallback dla Kafki).
         if path == '/events/ingest' and method == 'POST':
             if not self._has_internal_token(environ):
                 return self._json(start_response, 403, {'detail': 'Brak autoryzacji wewnętrznej kanału zdarzeń.'})

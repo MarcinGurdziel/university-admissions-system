@@ -1,4 +1,11 @@
-"""Warstwa REST API DRF: uwierzytelnianie (sesje, TOTP), stan roboczy, akcje transakcyjne i pliki."""
+"""Warstwa REST API (Django REST Framework) obsługująca aplikację desktopową oraz integracje HTTP.
+
+Ten plik udostępnia wszystkie końcówki HTTP pod `/api/`: logowanie i rejestrację z obsługą 2FA (TOTP),
+pobieranie stanu roboczego i katalogu kierunków, wykonywanie akcji biznesowych (`POST /api/action`),
+bezpieczne wgrywanie i pobieranie załączników (z usuwaniem metadanych EXIF), eksport przyjętych do CSV
+oraz tworzenie kopii zapasowych ZIP. Reguły biznesowe deleguje do modułów `services`, `profiles`,
+`housing`, `offers`, `accounts` oraz `editorial`.
+"""
 import csv
 import hashlib
 import io
@@ -45,6 +52,7 @@ def exception_handler(exc, context):
 
 
 def user_data(user):
+    """Zwraca bezpieczny słownik podstawowych danych konta (bez hasła i sekretów 2FA) do odpowiedzi API."""
     return {'id': user.id, 'email': user.email, 'first_name': user.first_name,
             'last_name': user.last_name, 'role': user.role, 'role_label': user.get_role_display(),
             'totp_enabled': bool(user.totp_secret), 'is_active': user.is_active, 'theme': user.theme}
@@ -54,6 +62,7 @@ def user_data(user):
 @authentication_classes([])
 @permission_classes([AllowAny])
 def health(request):
+    """Publiczny punkt diagnostyczny zwracający gotowość serwera, wersję usługi oraz tryb pracy (demo/Kafka)."""
     campaign = services.current_campaign()
     return Response({
         'ready': campaign is not None,
@@ -68,6 +77,7 @@ def health(request):
 
 
 def requested_campaign(request):
+    """Odczytuje wybraną edycję rekrutacji z parametru `?campaign_id=` lub zwraca aktualną edycję."""
     value = request.query_params.get('campaign_id')
     if value:
         if not value.isdigit():
@@ -166,6 +176,7 @@ def recover(request):
 
 
 def offer_data(offer, application_counts, published, stories=None):
+    """Serializuje ofertę kierunku wraz ze statystykami zgłoszeń, statusem publikacji i treścią redakcyjną."""
     current = services.active_round(offer)
     stats = getattr(offer, 'stats', None)
     confirmed = stats.confirmed if stats else 0
@@ -211,6 +222,7 @@ def offer_data(offer, application_counts, published, stories=None):
 @authentication_classes([])
 @permission_classes([AllowAny])
 def lecturers(request):
+    """Publiczny punkt zwracający katalog sylwetek wykładowców (z uwzględnieniem zmian CMS)."""
     from .academic_staff import catalog
     return Response(catalog())
 
@@ -219,11 +231,13 @@ def lecturers(request):
 @authentication_classes([])
 @permission_classes([AllowAny])
 def editorial_content(request):
+    """Publiczny punkt udostępniający wszystkie aktualne sekcje redakcyjne przewodnika i linki PK."""
     return Response(editorial.all_editorial())
 
 
 @api_view(['POST'])
 def upload_editorial_media(request):
+    """Pozwala administratorowi przesłać nową grafikę do CMS i zwraca jej bezpieczną referencję oraz URL."""
     services.require_staff(request.user, admin=True)
     kind = str(request.data.get('kind', 'photo')).strip()
     ref = editorial.save_uploaded_media(request.FILES.get('file'), kind=kind)
@@ -235,6 +249,7 @@ def upload_editorial_media(request):
 @authentication_classes([])
 @permission_classes([AllowAny])
 def serve_editorial_media(request, filename):
+    """Udostępnia zapisaną w CMS grafikę z nagłówkiem `nosniff` i kontrolą bezpieczeństwa nazwy pliku."""
     target = editorial.media_path(filename)
     if target is None or not target.is_file():
         raise Http404
@@ -245,6 +260,7 @@ def serve_editorial_media(request, filename):
 
 
 def photo_data(photo):
+    """Zwraca skrócone metadane zdjęcia profilowego (ID, wersję, status akceptacji i ścieżkę pobrania)."""
     if not photo:
         return None
     return {'id': photo.id, 'name': photo.original_name, 'version': photo.version, 'approved': bool(photo.approved_at),
@@ -259,6 +275,7 @@ def current_round_rankings():
 
 
 def application_data(app, profile_photo, has_pesel, *, include_preview=True):
+    """Buduje kompletny słownik danych zgłoszenia wraz z dokumentami, wynikiem rankingu i statusem ślubowania."""
     submitted = app.submitted_at is not None and app.status != 'draft'
     entry = next(iter(app.latest_rankings), None) if submitted else None
     photo = app.oath_photo if app.sworn_at else profile_photo
@@ -379,12 +396,14 @@ def thresholds_rows_for_campaign(campaign, *, degree='', mode=''):
 @authentication_classes([])
 @permission_classes([AllowAny])
 def catalog(request):
+    """Publiczny katalog kierunków i ofert dla wskazanej (lub bieżącej) edycji rekrutacji."""
     return Response(catalog_rows_for_campaign(requested_campaign(request)))
 
 
 @api_view(['GET'])
 @permission_classes([AllowAny])
 def related_catalog_offers(request, offer_id):
+    """Zwraca do trzech pokrewnych kierunków dla wybranej oferty (z pominięciem już wybranych przez kandydata)."""
     source = Offer.objects.select_related('campaign', 'program').get(pk=offer_id)
     return Response(catalogue.related_offers(source, request.user))
 
@@ -393,10 +412,12 @@ def related_catalog_offers(request, offer_id):
 @authentication_classes([])
 @permission_classes([AllowAny])
 def thresholds(request):
+    """Publiczna tabela historycznych progów punktowych z opublikowanych tur wybranej edycji."""
     return Response(thresholds_rows_for_campaign(requested_campaign(request)))
 
 
 def workspace_revision():
+    """Wyznacza rosnący licznik zmian stanu rekrutacji (do wykrywania potrzeby odświeżenia widoku klienta)."""
     # Dziennik audytu jest wyłącznie dopisywany (append-only); zliczanie wykrywa też zatwierdzenia poza kolejnością.
     return AuditEvent.objects.exclude(action__in=[
         'document.downloaded', 'backup.created', 'enrollment.exported',
@@ -405,6 +426,7 @@ def workspace_revision():
 
 
 def campaign_phases(rounds, now):
+    """Zwraca listę aktywnych w danej chwili tur z informacją, czy przyjmowanie zgłoszeń jest otwarte."""
     return [{'degree': r['degree'], 'number': r['number'], 'accepting': now < r['application_end']}
             for r in rounds if r['start'] <= now < r['end']]
 
@@ -518,6 +540,7 @@ def workspace(request):
 
 @api_view(['GET'])
 def users_list(request):
+    """Zwraca administratorowi wyszukiwalną listę kont użytkowników wraz z liczbą ich aktywnych sesji."""
     services.require_staff(request.user, admin=True)
     query = str(request.query_params.get('q', '')).strip()
     if query:
@@ -536,6 +559,7 @@ def users_list(request):
 
 @api_view(['GET'])
 def user_applications(request, user_id):
+    """Zwraca administratorowi listę zgłoszeń wskazanego kandydata w wybranej edycji rekrutacji."""
     services.require_staff(request.user, admin=True)
     campaign = requested_campaign(request)
     apps = (Application.objects.filter(candidate_id=user_id, offer__campaign=campaign)
@@ -549,6 +573,7 @@ def user_applications(request, user_id):
 
 @api_view(['GET'])
 def state(request):
+    """Lekki punkt odpytywania (polling) zwracający aktualną rewizję, zegar kampanii i aktywne tury."""
     revision = workspace_revision()
     campaign = requested_campaign(request)
     now = campaign.now()
@@ -567,6 +592,7 @@ def action(request):
     if not isinstance(data, dict):
         raise ValidationError('Żądanie musi zawierać obiekt JSON.')
     name = data.get('action')
+    # Zanim przejdziemy do konkretnej akcji, rygorystycznie sprawdzamy typy wszystkich identyfikatorów i numerów wersji.
     identifiers = {
         'create_application': ['offer_id'], 'configure_offer': ['offer_id'], 'publish': ['offer_id'],
         'create_offer': ['campaign_id','faculty_id'], 'housing_apply': ['campaign_id'], 'housing_withdraw': ['campaign_id'],
@@ -1022,6 +1048,7 @@ def action(request):
 
 
 def clean_filename(name):
+    """Oczyszcza nazwę przesłanego lub pobieranego pliku ze ścieżek katalogów i znaków sterujących."""
     raw = Path(str(name or 'plik')).name
     cleaned = ''.join(ch for ch in raw if ord(ch) >= 32 and ord(ch) != 127).replace('/', '_').replace('\\', '_').strip()
     return (cleaned or 'plik')[:200]
@@ -1122,11 +1149,13 @@ def save_profile_photo_upload(user, file):
 
 @api_view(['POST'])
 def upload_profile_photo(request):
+    """Punkt API przyjmujący zdjęcie profilowe kandydata i zwracający metadane zapisanej wersji."""
     return Response(photo_data(save_profile_photo_upload(request.user, request.FILES.get('file'))))
 
 
 @api_view(['GET'])
 def download_profile_photo(request, photo_id):
+    """Udostępnia zdjęcie profilowe właścicielowi albo komisji (wyłącznie po złożeniu zgłoszenia)."""
     photo = ProfilePhoto.objects.get(pk=photo_id)
     user = request.user
     if user.id != photo.user_id:
@@ -1138,6 +1167,7 @@ def download_profile_photo(request, photo_id):
 
 
 def profile_document_data(doc):
+    """Zwraca słownik metadanych dokumentu profilowego (typ, nazwę pliku, wersję i adres pobrania)."""
     return {'id':doc.id,'kind':doc.kind,'label':doc.get_kind_display(),'name':doc.original_name,'version':doc.version,
             'url':f'/profile/document/{doc.id}'}
 
@@ -1165,12 +1195,14 @@ def save_profile_document_upload(user, kind, file):
 
 @api_view(['POST'])
 def upload_profile_document(request):
+    """Punkt API przyjmujący wielokrotny dokument w profilu kandydata (świadectwo, dyplom, portfolio, osiągnięcie)."""
     doc = save_profile_document_upload(request.user, request.data.get('kind'), request.FILES.get('file'))
     return Response(dict(profile_document_data(doc), workspace_revision=workspace_revision()))
 
 
 @api_view(['GET'])
 def download_profile_document(request, document_id):
+    """Pobiera dokument z profilu (wyłącznie dla zalogowanego właściciela profilu)."""
     doc = ProfileDocument.objects.get(pk=document_id)
     if doc.user_id != request.user.id:
         raise PermissionDenied('Dokument jest dostępny w profilu właściciela.')
@@ -1180,6 +1212,7 @@ def download_profile_document(request, document_id):
 
 @api_view(['POST'])
 def locate_residence(request):
+    """Wyznacza współrzędne geograficzne zapisanego adresu kandydata przez Geoportal i zwraca dystans do kampusu."""
     user = request.user
     if user.role != 'candidate':
         raise PermissionDenied('Adres jest dostępny w profilu kandydata.')
@@ -1190,6 +1223,7 @@ def locate_residence(request):
     latitude, longitude = profiles.geocode(resident)
     with transaction.atomic():
         User.objects.select_for_update().get(pk=user.id)
+        # Zapisujemy współrzędne tylko wtedy, gdy adres w profilu nie zmienił się podczas zapytania do Geoportalu.
         if Residence.objects.filter(user=user,**saved).update(latitude=latitude,longitude=longitude) != 1:
             raise ValidationError('Adres zmienił się. Ponownie ustal położenie.')
         services.audit(user,'profile.residence_located',user.id)
@@ -1219,12 +1253,14 @@ def save_application_document_upload(user, application_id, kind, file):
 
 @api_view(['POST'])
 def upload(request, application_id):
+    """Punkt API przesyłania załącznika przypisanego do zgłoszenia (np. potwierdzenia opłaty rekrutacyjnej)."""
     doc = save_application_document_upload(request.user, application_id, request.data.get('kind'), request.FILES.get('file'))
     return Response({'id': doc.id})
 
 
 @api_view(['GET'])
 def download(request, document_id):
+    """Pobiera załącznik zgłoszenia z kontrolą uprawnień (komisja nie widzi prywatnych szkiców kandydata)."""
     doc = Document.objects.select_related('application').get(pk=document_id)
     if request.user.role == 'candidate' and doc.application.candidate_id != request.user.id:
         raise PermissionDenied('Nie masz dostępu do tego dokumentu.')
@@ -1250,6 +1286,7 @@ def export(request):
 
 
 def enrollment_csv(user, campaign, offer_id=None):
+    """Generuje bezpieczny plik CSV (z BOM UTF-8 dla Excela) z listą kandydatów, którzy potwierdzili miejsce."""
     services.require_staff(user)
     qs = Application.objects.filter(status='confirmed', offer__campaign=campaign).select_related('candidate', 'offer__program')
     if offer_id is not None:
@@ -1274,6 +1311,7 @@ def enrollment_csv(user, campaign, offer_id=None):
 
 @api_view(['GET'])
 def publications(request, offer_id):
+    """Zwraca komisji historię wszystkich opublikowanych wersji list rankingowych dla wybranej oferty."""
     services.require_staff(request.user)
     rows = []
     for pub in Publication.objects.filter(offer_id=offer_id).select_related('round').order_by('-round__number', '-version'):
@@ -1287,6 +1325,7 @@ def publications(request, offer_id):
 
 @api_view(['GET'])
 def history(request, application_id):
+    """Zwraca pełną historię opublikowanych wyników rankingowych konkretnego zgłoszenia wraz z uzasadnieniem."""
     app = Application.objects.get(pk=application_id)
     if request.user.role == 'candidate' and app.candidate_id != request.user.id:
         raise PermissionDenied('To zgłoszenie nie należy do Ciebie.')
@@ -1302,6 +1341,7 @@ def history(request, application_id):
 
 @api_view(['GET'])
 def ranking(request, offer_id):
+    """Udostępnia komisji roboczy podgląd rankingu wybranej oferty przed publikacją oficjalnej listy."""
     return Response(services.ranking_preview(request.user, offer_id))
 
 

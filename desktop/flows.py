@@ -1,4 +1,9 @@
-"""Okna dialogowe procesów kandydata i komisji ze stałym paskiem akcji oraz podglądem na żywo."""
+"""Okna dialogowe procesów rekrutacyjnych: weryfikacja zgłoszeń, ranking na żywo, operacje zbiorcze i 2FA.
+
+Moduł obsługuje kluczowe operacje robocze wywoływane z głównego okna (app.py) i tabel (pages.py):
+przeglądanie dokumentów, zatwierdzanie opłat i zdjęć, dwuetapowe akcje zbiorcze (podgląd + zapis),
+podgląd rankingu odświeżany co 5 sekund oraz zarządzanie hasłem i weryfikacją dwuetapową (TOTP).
+"""
 from datetime import date as calendar_date
 from pathlib import Path
 from PySide6.QtCore import QTimer, QUrl
@@ -27,12 +32,14 @@ class WorkflowPages:
         token = self.client.token
         url = document.get('url', f"/document/{document['id']}")
         def show(content):
+            # Ignorujemy spóźnioną odpowiedź, jeśli okno zostało zamknięte lub użytkownik się wylogował.
             if not isValid(item) or self.client.token != token:
                 return
             pixmap=QPixmap(); pixmap.loadFromData(content)
             if pixmap.isNull(): item.setText('Nie można odczytać zdjęcia.'); return
             item.setPixmap(pixmap.scaled(width,height,Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation))
             if url.startswith('/profile/photo/'):
+                # Ograniczamy rozmiar lokalnego bufora zdjęć profilowych, aby nie zużywać nadmiarowo pamięci.
                 if len(self.photo_cache) >= 12:
                     self.photo_cache.pop(next(iter(self.photo_cache)))
                 self.photo_cache[url] = content
@@ -256,6 +263,7 @@ class WorkflowPages:
                 review_fields.addWidget(feedback)
                 d.form.addWidget(review_panel)
                 def review(decision):
+                    # Przekazujemy expected_revision i expected_photo_id, by zapobiec nadpisaniu równoległej decyzji komisji.
                     self.mutate({'action':'review','id':a['id'],'decision':decision,'payment_matches':payment.isChecked(),
                         'payment_amount':amount.text().replace(',','.'),
                         'photo_approved':bool(photo and (photo['approved'] or photo_ok.isChecked())),
@@ -310,6 +318,7 @@ class WorkflowPages:
         timer=QTimer(d); timer.timeout.connect(fetch); timer.start(5000); fetch(); d.resize(980,720); d.exec(); timer.stop()
 
     def select_publications(self):
+        """Otwiera listę ofert gotowych do ogłoszenia wyników, pozwalając zbiorczo wybrać tryby do publikacji."""
         ready = [o for o in self.visible_offers if o['publication_phase'] == 'ready']
         if not ready:
             return
@@ -343,6 +352,7 @@ class WorkflowPages:
         if operation == 'verify':
             apps = [a for a in self.data['applications'] if a['id'] in ids]
             offers = {o['id']: o for o in self.offers}
+            # Zapisujemy oczekiwane wersje zgłoszeń i zdjęć (blokada optymistyczna chroniąca przed wyścigiem edycji).
             payload['expected_revisions'] = {str(a['id']): a['revision'] for a in apps}
             payload['expected_photos'] = {str(a['id']): a['photo']['id'] if a['photo'] else None for a in apps}
             options['payment_matches'] = QCheckBox('Sprawdziłem wszystkie potwierdzenia przelewów. Kwoty są zgodne.')
@@ -454,6 +464,7 @@ class WorkflowPages:
             self.refresh()
 
     def history_dialog(self,app):
+        """Pobiera i wyświetla wszystkie dotychczasowe wersje opublikowanych wyników wybranego zgłoszenia."""
         def show(rows):
             d=dialog(self,'Historia wyników',app['name'],820,accent=app['color'])
             for r in rows:
@@ -469,6 +480,7 @@ class WorkflowPages:
         self.run(lambda:self.client.request(f"/history/{app['id']}"),show)
 
     def oath_dialog(self,a,parent_dialog):
+        """Otwiera okno złożenia elektronicznego ślubowania przez przyjętego kandydata."""
         d=dialog(self,'Witaj w społeczności akademickiej',a['name'],750,accent=a['color'])
         d.form.addWidget(label(self.data['oath_text'],16,NAVY,wrap=True))
         accepted=QCheckBox('Zapoznałem się z treścią i składam ślubowanie'); d.form.addWidget(accepted)
@@ -480,6 +492,7 @@ class WorkflowPages:
         d.buttons.addWidget(button('Złóż ślubowanie',commit)); d.exec()
 
     def student_card(self,a):
+        """Wyświetla demonstracyjny podgląd legitymacji studenckiej po zapisaniu ślubowania."""
         d=dialog(self,'Twoja legitymacja — podgląd projektu','Gratulacje! Każdy wielki projekt zaczyna się od ciekawości.',720,accent=a['color'])
         d.resize(720, 560)
         frame,l=card(26); l.addWidget(label('POLITECHNIKA KRAKOWSKA',20,NAVY,True)); l.addWidget(chip('WZÓR DEMONSTRACYJNY • NIE JEST DOKUMENTEM','#996020','#FFF4DF'))
@@ -502,6 +515,7 @@ class WorkflowPages:
         d.exec()
 
     def change_password_dialog(self):
+        """Otwiera formularz zmiany hasła zalogowanego użytkownika (kończy pozostałe aktywne sesje)."""
         d = dialog(self, 'Zmień hasło', 'Po zmianie hasła pozostałe sesje tego konta zostaną zakończone.')
         current = field(d.form, 'Aktualne hasło', secret=True)
         password = field(d.form, 'Nowe hasło (min. 10 znaków)', secret=True)
@@ -531,6 +545,7 @@ class WorkflowPages:
         self.run(lambda:self.client.request('/action',{'action':'totp_setup'}),show)
 
     def open_document(self,doc):
+        """Otwiera załącznik zgłoszenia: obrazy w wewnętrznym oknie podglądu, a PDF-y w aplikacji systemowej."""
         url = doc.get('url', f"/document/{doc['id']}")
         if Path(doc['name']).suffix.lower() in ['.png','.jpg','.jpeg']:
             d=dialog(self,doc['label'],doc['name'],660); d.form.addWidget(self.photo_widget(doc,550,550)); d.resize(660,780); d.exec(); return

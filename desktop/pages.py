@@ -1,4 +1,10 @@
-"""Wspólne podstrony przestrzeni roboczej; cały stan autorytatywny pochodzi z API serwera."""
+"""Główne podstrony robocze aplikacji desktopowej: synchronizacja z serwerem, pulpity, weryfikacja i administracja.
+
+Plik zawiera miksin WorkspacePages wpinany do głównego okna (app.py). Odpowiada za pobieranie
+i cykliczne sprawdzanie stanu naboru z serwera API, wyświetlanie pulpitu ze statystykami,
+tabeli weryfikacji zgłoszeń, rankingu na żywo, harmonogramu tur oraz pełnego panelu „Administracja”
+(tunel HTTPS, symulacja etapów, zarządzanie kontami, centrum CMS i kopie zapasowe z audytem).
+"""
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -15,12 +21,14 @@ DEGREES = [('I stopień', 'I'), ('II stopień', 'II'), ('Podyplomowe', 'PG')]
 
 
 def date(value):
+    """Formatuje znacznik czasu ISO-8601 z serwera na czytelny lokalny zapis (DD.MM.RRRR, GG:MM)."""
     if not value:
         return '—'
     return datetime.fromisoformat(str(value).replace('Z', '+00:00')).astimezone().strftime('%d.%m.%Y, %H:%M')
 
 
 def dialog(*args, **kwargs):
+    """Tworzy standardowe okno dialogowe FormDialog bez cyklicznego importowania desktop/app.py na starcie."""
     from .app import FormDialog
     return FormDialog(*args, **kwargs)
 
@@ -29,6 +37,7 @@ class WorkspacePages:
     """Miksin głównych widoków roboczych: odświeżanie danych, odpytywanie serwera, pulpity, weryfikacja, ranking i administracja."""
 
     def campaign_query(self):
+        """Buduje opcjonalny parametr zapytania HTTP dla wybranej archiwalnej edycji naboru."""
         return f'?campaign_id={self.campaign_id}' if self.campaign_id else ''
 
     def refresh(self, after=None):
@@ -46,6 +55,7 @@ class WorkspacePages:
                 except Exception:
                     return {}
             with ThreadPoolExecutor(max_workers=3) as pool:
+                # Katalog, progi i treści CMS pobieramy równolegle, aby skrócić czas odświeżania po sieci.
                 f_cat = pool.submit(self.client.request, '/catalog' + selected_query)
                 f_thr = pool.submit(self.client.request, '/thresholds' + selected_query)
                 f_ed = pool.submit(safe_editorial)
@@ -90,6 +100,7 @@ class WorkspacePages:
             if state['revision'] != self.sync_revision or phase_changed:
                 modal = QApplication.activeModalWidget()
                 editing_accounts = self.current == 'admin' and self.filters.get('admin_tab') == 'Konta i pomoc'
+                # Jeśli użytkownik edytuje formularz lub okno modalne, nie przerywamy mu pracy — pokazujemy tylko baner.
                 if modal or self.current == 'profile' or editing_accounts:
                     self.sync_notice.setText('Stan naboru się zmienił. Zakończ edycję i odśwież widok.')
                     self.sync_notice.show()
@@ -108,6 +119,7 @@ class WorkspacePages:
         self.tasks = self.tasks[-20:]
 
     def page_dashboard(self):
+        """Wybiera pulpit odpowiedni do roli: statystyki naboru dla pracownika lub kartę kroków kandydata."""
         if self.role in ['commission', 'admin']:
             self.staff_dashboard()
             return
@@ -173,6 +185,7 @@ class WorkspacePages:
         self.content.addStretch()
 
     def staff_dashboard(self):
+        """Wyświetla pulpit administratora i komisji: kluczowe wskaźniki, rekomendowany krok oraz wykresy zgłoszeń."""
         self.title('Pulpit rekrutacji', self.data['campaign']['name'].removesuffix(' • demonstracja'))
         data = self.data['insights']
         metrics = box(horizontal=True, spacing=14)
@@ -257,6 +270,7 @@ class WorkspacePages:
         self.content.addStretch()
 
     def page_review(self):
+        """Buduje tabelę weryfikacji zgłoszeń z filtrami, wielokrotnym zaznaczaniem i akcją zbiorczego zatwierdzania."""
         self.title('Weryfikacja zgłoszeń', 'Sprawdź dokumenty, opłatę i zdjęcie z profilu. Gotowe zgłoszenia trafią do rankingu.')
         saved = self.filters.get('review', {})
         choices = [('Wszystkie statusy',''),('Szkic','draft'),('Do weryfikacji','submitted'),('Do uzupełnienia','correction'),
@@ -329,6 +343,7 @@ class WorkspacePages:
         render()
 
     def page_ranking(self):
+        """Wyświetla katalog ofert posortowany liczbą zgłoszeń z szybkim otwarciem rankingu na żywo lub list."""
         self.title('Ranking na żywo', 'Wybierz ofertę, aby zobaczyć bieżącą punktację, granicę przyjęcia i stan weryfikacji.')
         saved = self.filters.get('ranking', {})
         search = QLineEdit(saved.get('search', ''))
@@ -418,6 +433,7 @@ class WorkspacePages:
         render()
 
     def page_timeline(self):
+        """Prezentuje osie czasu wszystkich tur dla I stopnia, II stopnia i studiów podyplomowych z opcją edycji dat."""
         trailing = None
         if self.role == 'admin':
             from .cms_dialogs import open_schedule_edit_dialog
@@ -819,6 +835,7 @@ class WorkspacePages:
         def update_rescue_buttons():
             u = user_map.get(users.currentData())
             search_state['selected'] = users.currentData()
+            # Reguły bezpieczeństwa: administrator nie modyfikuje własnego konta ani nie awansuje kandydata na pracownika.
             is_other = bool(u and u['id'] != self.data['user']['id'])
             is_staff = bool(u and u['role'] in ('commission', 'admin'))
             can_change_role = is_other and is_staff

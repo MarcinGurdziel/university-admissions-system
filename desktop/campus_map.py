@@ -1,4 +1,10 @@
-"""Offline'owe mapy osiedla studenckiego w Czyżynach, Krakowa oraz regionu."""
+"""Interaktywne mapy offline osiedla studenckiego w Czyżynach oraz zasięgu przydziału akademików.
+
+Plik odpowiada za rysowanie dwóch widoków kartograficznych bez dostępu do Internetu:
+szczegółowego planu domów studenckich (z wyborem budynku kliknięciem) oraz mapy przeglądowej
+Krakowa i regionu z zaznaczonym promieniem zakwaterowania. Współpracuje z overview_map.py
+oraz widokiem akademików w housing_ui.py.
+"""
 from functools import lru_cache
 import json
 from math import cos, radians
@@ -46,6 +52,7 @@ class CampusMap(QWidget):
             self.setCursor(Qt.CursorShape.PointingHandCursor)
 
     def attribution(self):
+        """Tworzy etykietę z wymaganym prawnie przypisaniem źródeł map (OpenStreetMap i Natural Earth)."""
         self._credit = label('', 10, MUTED, wrap=True)
         self._credit.setTextFormat(Qt.TextFormat.RichText)
         self._credit.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
@@ -62,15 +69,18 @@ class CampusMap(QWidget):
         self._credit.setText(sources)
 
     def changeEvent(self, event):
+        """Reaguje na zmianę motywu (jasny/ciemny), dostosowując kolor linków atrybucji mapy."""
         super().changeEvent(event)
         if event.type() == QEvent.Type.PaletteChange and self._credit is not None:
             self._update_attribution()
 
     def highlight(self, code):
+        """Podświetla wybrany dom studencki na planie osiedla i odświeża widok mapy."""
         self.active = code
         self.update()
 
     def paintEvent(self, event):
+        """Rysuje zaokrąglony kadr mapy przeglądowej lub szczegółowego planu osiedla ze skalą liniową."""
         painter = QPainter(self)
         painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         area = QRectF(self.rect()).adjusted(1, 1, -1, -1)
@@ -85,6 +95,7 @@ class CampusMap(QWidget):
 
         center = ESTATE_CENTER
         scale = min((area.height() - 18) / .28, max(area.width() / .57, area.height() / .43))
+        # Uproszczone odwzorowanie lokalne (1 stopień szerokości to ok. 111,195 km) — wystarczające w skali osiedla.
         lon_factor = 111.195 * cos(radians(center[0]))
 
         def project(latitude, longitude):
@@ -96,6 +107,7 @@ class CampusMap(QWidget):
 
     def draw_estate(self, painter, area, project):
         """Renderuje plan osiedla do buforowanej bitmapy (kluczowanej rozmiarem, skalą DPR i wybranym akademikiem)."""
+        # Buforujemy gotowy obraz planu osiedla, aby nie przerysowywać setek wielokątów przy każdym odświeżeniu okna.
         scale_dpr = self.devicePixelRatioF()
         cache_key = (self.width(), self.height(), scale_dpr, self.active)
         if self._estate_cache is None or self._estate_cache[0] != cache_key:
@@ -184,6 +196,7 @@ class CampusMap(QWidget):
 
     @staticmethod
     def marker(painter, area, point, name, active=False):
+        """Rysuje pinezkę z etykietą obiektu na mapie i zwraca jej prostokąt klikalności."""
         accent = QColor(TEAL if active else NAVY)
         painter.setPen(QPen(QColor('white'), 2.1))
         painter.setBrush(accent)
@@ -202,6 +215,7 @@ class CampusMap(QWidget):
 
     @staticmethod
     def draw_scale(painter, area, scale, length):
+        """Rysuje w rogach mapy podziałkę odległości oraz wskaźnik północy (N ↑)."""
         painter.setFont(QFont('Segoe UI', 8))
         width = length * scale
         left, bottom = area.left() + 7, area.bottom() - 7
@@ -219,6 +233,7 @@ class CampusMap(QWidget):
         painter.drawText(badge, Qt.AlignmentFlag.AlignCenter, 'N ↑')
 
     def mousePressEvent(self, event):
+        """Wykrywa kliknięcie markera akademika na planie osiedla i emituje jego kod (np. DS1)."""
         if self.overview or event.button() != Qt.MouseButton.LeftButton:
             return
         for code, hit in self.markers.items():

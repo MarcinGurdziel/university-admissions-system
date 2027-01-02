@@ -1,4 +1,9 @@
-"""Test interfejsu Qt wywołujący rzeczywiste przyciski przesyłania, podmiany i składania dokumentów wobec serwera testowego."""
+"""Test interfejsu Qt weryfikujący przesyłanie, podgląd, podmianę i składanie dokumentów kandydata.
+
+Moduł jest wywoływany przez `tools/ui_smoke.py` podczas weryfikacji aplikacji desktopowej systemu
+Rekrutacja PK. Tworzy testowego kandydata i syntetyczne pliki PDF, a następnie klika rzeczywiste
+przyciski w profilu i oknie zgłoszenia, potwierdzając pełny obieg załączników z lokalnym serwerem API.
+"""
 import time
 from pathlib import Path
 from unittest.mock import patch
@@ -10,7 +15,11 @@ from portable import DATA
 
 
 def run(app,window,out):
-    """Przeprowadza scenariusz dodania świadectwa w profilu, wgrania opłaty, podmiany pliku i złożenia zgłoszenia."""
+    """Przeprowadza pełny test GUI: dodanie świadectwa w profilu, wgranie przelewu, podmianę pliku i wysyłkę.
+
+    Po potwierdzeniu, że serwer zapisał poprawne dokumenty PDF i zmienił status zgłoszenia,
+    wycofuje wniosek testowy i wylogowuje konto robocze.
+    """
     client=window.client
     suffix=str(time.time_ns())
     user=client.request('/register',{'email':'ui-files-'+suffix+'@example.com','password':'Gui-evidence-983!',
@@ -26,6 +35,7 @@ def run(app,window,out):
     window.threshold_rows=client.request('/thresholds')
     window.current='profile'; window.shell()
     window.page_transition.finish()
+    # Wygenerowanie trzech minimalnych, poprawnych plików PDF używanych w symulacji okna wyboru pliku.
     files=DATA/'gui-upload-test'; files.mkdir(exist_ok=True)
     for name,width in [('swiadectwo-ui.pdf',72),('swiadectwo-poprawione-ui.pdf',73),('przelew-ui.pdf',74)]:
         writer=PdfWriter(); writer.add_blank_page(width=width,height=72)
@@ -97,6 +107,7 @@ def run(app,window,out):
         pump(lambda:state['finished'] or bool(errors),seconds=22)
     timer.stop()
     assert not errors,errors
+    # Potwierdzenie po stronie API zapisu podmienionego świadectwa oraz opłaty, a następnie posprzątanie konta.
     sent=next(a for a in client.request('/workspace')['applications'] if a['id']==created['id'])
     assert sent['status']=='submitted'
     education=next(d for d in sent['documents'] if d['kind']=='education')

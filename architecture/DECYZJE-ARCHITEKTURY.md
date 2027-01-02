@@ -26,6 +26,8 @@ Wybrano PostgreSQL: transakcje, ograniczenia, blokady wierszy, SQL/PL/pgSQL, ró
 
 ## ADR-02. Styl architektoniczny
 
+> **Status historyczny (v1.0):** Poniższa analiza dotyczyła pierwszego etapu projektu (wydania 0.7–1.0). W wersji 2.0 architekturę rozwinięto o 4 kontenerowe mikroserwisy, API Gateway i Apache Kafka — aktualne decyzje opisują sekcje **ADR-06 / ADR-07** poniżej oraz [ARCHITEKTURA-MIKROSERWISY.md](ARCHITEKTURA-MIKROSERWISY.md).
+
 Porównanie dla dwóch wykonawców, jednego modułu operacyjnego, lokalnej demonstracji i możliwej pracy LAN. Skala 1–5: 5 oznacza lepsze dopasowanie; oceny to jawna ocena inżynierska, nie wyniki benchmarku.
 
 | Kryterium | Waga | Monolit modułowy | Mikroserwisy | Pełna architektura zdarzeniowa |

@@ -1,4 +1,9 @@
-"""Wektorowy podkład kartograficzny i odwzorowanie równoodległościowe dla statystyk akademików."""
+"""Wektorowy podkład kartograficzny Krakowa i Polski dla mapy zasięgu przydziału akademików.
+
+Plik przelicza współrzędne geograficzne na piksele (odwzorowanie zachowujące prawdziwą odległość
+od kampusu PK), wczytuje offline'owe pliki map (OpenStreetMap i Natural Earth) oraz buforuje
+gotowe tło mapy. Jest używany bezpośrednio przez widżet CampusMap w desktop/campus_map.py.
+"""
 from functools import lru_cache
 import json
 from math import atan2, ceil, cos, floor, hypot, log10, radians, sin
@@ -58,10 +63,12 @@ class OverviewView:
         return self.origin + QPointF(x * factor, -y * factor)
 
     def visible(self, bounds):
+        """Sprawdza, czy prostokąt ograniczający obiektu mapy przecina aktualnie widoczny obszar."""
         south, west, north, east = self.bounds
         return not (bounds[2] < south or bounds[0] > north or bounds[3] < west or bounds[1] > east)
 
     def scale_bar(self):
+        """Dobiera czytelną, zaokrągloną długość podziałki liniowej (wielokrotność 1, 2 lub 5 km)."""
         target = 76 / self.scale
         unit = 10 ** floor(log10(target))
         return max(unit * step for step in (1, 2, 5) if unit * step <= target)
@@ -80,6 +87,7 @@ def feature_layers(filename):
 
 
 def paths_for(view, features, *, closed=False):
+    """Konwertuje widoczne w kadrze obiekty geograficzne na ścieżkę wektorową QPainterPath."""
     path = QPainterPath()
     for bounds, coordinates in features:
         if view.visible(bounds):
@@ -90,19 +98,23 @@ def paths_for(view, features, *, closed=False):
 
 
 def stroke(painter, path, color, width):
+    """Rysuje liniową warstwę mapy (np. rzeki, drogi, ulice) o zadanym kolorze i grubości."""
     painter.setPen(QPen(QColor(color), width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
     painter.setBrush(Qt.BrushStyle.NoBrush)
     painter.drawPath(path)
 
 
 def fill(painter, path, color, border=None):
+    """Wypełnia poligonową warstwę mapy (np. obszary krajów, parki, zbiorniki wodne)."""
     painter.setPen(QPen(QColor(border), .86) if border else Qt.PenStyle.NoPen)
     painter.setBrush(QColor(color))
     painter.drawPath(path)
 
 
 def draw_basemap(painter, view):
+    """Rysuje warstwy podkładu mapy dobrane do bieżącej skali zbliżenia (od granic państw po ulice Krakowa)."""
     painter.fillRect(view.area, QColor(LAND))
+    # Dobieramy szczegółowość warstw do skali: przy dużym oddaleniu rysujemy kontury państw i regionu, bez sieci ulic.
     if view.scale < 9:
         countries = feature_layers('granice-natural-earth.json')
         for code, shapes in countries.items():
@@ -143,6 +155,7 @@ def basemap_image(width, height, device_scale, campus, radius):
 
 
 def draw_place_names(painter, view):
+    """Nanosi na mapę etykiety dzielnic Krakowa lub miast regionu, pilnując by napisy na siebie nie nachodziły."""
     canvas = view.area.adjusted(12, 45, -84, -35)
     painter.setFont(QFont('Segoe UI', 8, QFont.Weight.DemiBold))
     painter.setPen(QColor('#526761'))

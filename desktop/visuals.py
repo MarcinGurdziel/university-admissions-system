@@ -1,4 +1,9 @@
-"""Natywne komponenty wizualne Qt: barwy wydziałów, karty punktacji WR oraz dostępna oś czasu tur."""
+"""Komponenty wizualne specyficzne dla Rekrutacji PK: barwy wydziałów, karta wyniku WR i oś czasu tur.
+
+Dostarcza rozpoznawalne elementy graficzne budujące spójny wygląd aplikacji desktopowej:
+wstęgę kolorów wydziałów, etykiety statusów zgłoszeń, przejrzysty wzór wskaźnika WR z rozbiciem
+punktów oraz graficzną oś czasu harmonogramu rekrutacji. Korzystają z niego m.in. app.py, flows.py i pages.py.
+"""
 from datetime import datetime
 from decimal import Decimal
 from math import cos, sin, pi
@@ -13,22 +18,26 @@ STATUS_COLORS = {'draft': '#64758B', 'submitted': '#2563A7', 'correction': '#A56
 
 
 def tint(color, amount=.91):
+    """Rozjaśnia podany kolor heksadecymalny ku bieli (np. na pastelowe tła etykiet i kart wydziałów)."""
     c = QColor(color)
     return QColor(*[round(v + (255 - v) * amount) for v in [c.red(), c.green(), c.blue()]]).name()
 
 
 def short_date(value):
+    """Formatuje znacznik czasu z serwera do skróconego zapisu dzienno-godzinowego (DD.MM, GG:MM)."""
     if not value:
         return '—'
     return datetime.fromisoformat(str(value).replace('Z', '+00:00')).astimezone().strftime('%d.%m, %H:%M')
 
 
 def status_chip(status, title):
+    """Tworzy kolorową etykietę statusu zgłoszenia (np. Do weryfikacji, Zakwalifikowano, Odrzucone)."""
     color = STATUS_COLORS.get(status, NAVY)
     return chip(title, color, tint(color))
 
 
 def wr_formula():
+    """Zwraca czytelnie sformatowaną etykietę ze wzorem wskaźnika rekrutacyjnego WR dla studiów I stopnia."""
     formula = QLabel()
     formula.setWordWrap(True)
     formula.setTextFormat(Qt.TextFormat.RichText)
@@ -51,6 +60,7 @@ class FacultyRibbon(QWidget):
         self.setAccessibleName('Barwy wydziałów Politechniki Krakowskiej')
 
     def paintEvent(self, event):
+        """Rysuje ukośne pasy w barwach wszystkich wydziałów PK z delikatnym połyskiem."""
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(Qt.PenStyle.NoPen)
@@ -129,10 +139,12 @@ class HeroCarousel(QFrame):
         self.set_slide(0)
 
     def toggle(self):
+        """Wstrzymuje albo wznawia automatyczną zmianę slajdów w banerze powitalnym."""
         self.paused = not self.paused
         self.pause.setText('Wznów' if self.paused else 'Wstrzymaj')
 
     def set_slide(self, index):
+        """Przełącza baner na wybrany slajd i uruchamia krótką animację pojawienia napisów."""
         self.index = index % len(self.SLIDES)
         eyebrow, title, description, self.color, self.art = self.SLIDES[self.index]
         self.eyebrow.setText(eyebrow)
@@ -147,10 +159,12 @@ class HeroCarousel(QFrame):
         self.update()
 
     def resizeEvent(self, event):
+        """Ogranicza szerokość kolumny tekstowej, aby zostawić miejsce na ilustrację po prawej."""
         self.panel.setMaximumWidth(max(470, int(self.width() * .68)))
         super().resizeEvent(event)
 
     def paintEvent(self, event):
+        """Rysuje gradientowe tło slajdu oraz tematyczną grafikę wektorową (kampus, sieć lub orbity)."""
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         gradient = QLinearGradient(0, 0, self.width(), self.height())
@@ -245,10 +259,12 @@ class RoundTimeline(QWidget):
         self.setAccessibleName(f"Tura {round_['number']}: zapisy {short_date(round_['start'])} – {short_date(round_['application_end'])}; następnie wyniki i potwierdzenie do {short_date(round_['end'])}.")
 
     def paintEvent(self, event):
+        """Rysuje pasek tury podzielony na etap zapisów i potwierdzeń wraz ze znacznikiem aktualnego czasu serwera."""
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         left, right, y = 24, self.width()-24, 74
         start, cutoff, end = [datetime.fromisoformat(self.round[k].replace('Z','+00:00')) for k in ['start','application_end','end']]
+        # Pozycję granicy między zapisami a potwierdzeniami wyznaczamy proporcjonalnie do długości obu etapów.
         middle = left + (right-left)*(cutoff-start).total_seconds()/(end-start).total_seconds()
         ink = QColor(theme_value(NAVY, dark_text(NAVY)))
         muted = QColor(theme_value(MUTED, DARK_MUTED))

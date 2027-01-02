@@ -1,5 +1,13 @@
+"""Migracja bazy danych wprowadzająca zaawansowane zabezpieczenia i automatykę PostgreSQL.
+
+Tworzy po stronie samej bazy funkcję liczenia wskaźnika WR, tabele audytu wierszowego i instrukcji,
+wyzwalacze pilnujące zgodności tury i opłaty oraz blokujące edycję raz opublikowanych rankingów,
+a także indeksy wydajnościowe (częściowy, GIN, BRIN), widoki raportowe i procedurę uzgadniania statystyk.
+Dzięki temu kluczowe reguły spójności obowiązują nawet przy bezpośrednim dostępie do bazy.
+"""
 from django.db import migrations
 
+# Definicje funkcji, wyzwalaczy, tabel audytu, indeksów, widoków i procedury SQL dla PostgreSQL.
 SQL = r'''
 CREATE FUNCTION pk_wr(m numeric, p1 numeric, p2 numeric, bonus numeric)
 RETURNS numeric LANGUAGE plpgsql IMMUTABLE STRICT AS $$
@@ -121,5 +129,7 @@ REVOKE ALL ON FUNCTION pk_application_audit(), pk_application_statement_audit() 
 
 
 class Migration(migrations.Migration):
+    """Instaluje funkcje, wyzwalacze audytowe i strażników niezmienności publikacji w PostgreSQL."""
     dependencies = [('admissions', '0001_initial')]
+    # Uruchamiamy jednorazowy skrypt SQL tworzący obiekty bazodanowe poza standardowym ORM Django.
     operations = [migrations.RunSQL(SQL)]

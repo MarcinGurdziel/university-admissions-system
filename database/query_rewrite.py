@@ -1,4 +1,10 @@
-"""Optymalizacja wyłącznie przez przepisanie zapytania SQL na przeskalowanej kopii relacji projektu."""
+"""Pomiar optymalizacji wydajności wyłącznie przez przepisanie zapytania SQL bez zmian w indeksach.
+
+Plik porównuje w systemie Rekrutacja PK czas i koszt zliczania zgłoszeń per oferta za pomocą
+podzapytań skorelowanych oraz pojedynczej agregacji z `LEFT JOIN`. Pracuje na przeskalowanych
+tabelach tymczasowych (TEMP) opartych na realnej strukturze `admissions_application` i zapisuje
+raport z dowodami w katalogu `portable.DATA`.
+"""
 from datetime import datetime,timezone
 from pathlib import Path
 import hashlib
@@ -25,7 +31,11 @@ LEFT JOIN (
 
 
 def run(rows=100000,repeats=7):
-    """Porównuje czas wykonania, koszt planu i zgodność wyników obu wariantów SQL na tabelach TEMP."""
+    """Porównuje czas wykonania, szacowany koszt planu i zgodność wyników obu wariantów SQL.
+
+    Uruchamia oba zapytania na identycznej, tymczasowej próbie danych (po rozgrzewce cache),
+    weryfikuje identyczność wyników skrótem SHA-256 i zwraca katalog z raportem pomiaru.
+    """
     out=DATA/'benchmarks'/('sql-rewrite-'+datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S'))
     out.mkdir(parents=True,exist_ok=True)
     with psycopg.connect(host='127.0.0.1',port=os.environ['PK_DB_PORT'],user=os.environ['PK_DB_USER'],password=os.environ['PK_DB_PASSWORD'],dbname=os.environ['PK_DB_NAME'],autocommit=True) as conn:
@@ -44,6 +54,7 @@ def run(rows=100000,repeats=7):
         evidence={'rows':rows,'repeats':repeats,'os':platform.platform(),'cpu':platform.processor(),
             'postgres':conn.execute('SELECT version()').fetchone()[0],
             'scope':'Temporary copies of admissions_application and admissions_offer; no indexes changed; only SELECT rewritten; warm cache, one connection.'}
+        # Pomiar obu wariantów na tych samych tabelach i indeksach z kontrolą identyczności wyników.
         for phase,query in [('before',BEFORE),('after',AFTER)]:
             data=conn.execute(query).fetchall()
             conn.execute(query).fetchall() # rozgrzewka wyłączona z pomiarów

@@ -1,4 +1,9 @@
-"""Uwierzytelnione punkty końcowe do serwowania dokumentów, zdjęć profilowych oraz eksportu CSV w portalu webowym."""
+"""Bezpieczne pobieranie prywatnych dokumentów, zdjęć profilowych oraz eksportów CSV w portalu.
+
+Każdy plik serwowany przez ten moduł przechodzi kontrolę uprawnień (właściciel lub
+uprawniona komisja), ma wyłączone buforowanie w przeglądarce oraz zapisuje ślad w dzienniku
+audytu z modułu ``admissions``. Dzięki temu pliki kandydatów nigdy nie są dostępne publicznie.
+"""
 from pathlib import Path
 from urllib.parse import quote
 from django.http import FileResponse, Http404, HttpResponse
@@ -14,6 +19,7 @@ def _file_response(file_field, filename, *, inline=False):
     ext = Path(clean).suffix.lower()
     mime = {'.pdf': 'application/pdf', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg'}.get(ext, 'application/octet-stream')
     response = FileResponse(file_field.open('rb'), content_type=mime)
+    # Podgląd w przeglądarce (inline) dopuszczamy tylko dla bezpiecznych formatów PDF/PNG/JPEG; resztę pobieramy jako załącznik.
     disposition = 'inline' if inline and ext in ('.pdf', '.png', '.jpg', '.jpeg') else 'attachment'
     ascii_fallback = clean.encode('ascii', 'ignore').decode('ascii').replace('"', '').replace(';', '').strip() or ('plik' + ext)
     response['Content-Disposition'] = f'{disposition}; filename="{ascii_fallback}"; filename*=UTF-8\'\'{quote(clean)}'
@@ -42,6 +48,7 @@ def profile_photo_file(request, photo_id):
 
 @web_view(roles=('candidate',))
 def profile_document_file(request, document_id):
+    """Udostępnia prywatny dokument zapisany w profilu wyłącznie jego właścicielowi, z wpisem do audytu."""
     doc = ProfileDocument.objects.filter(pk=document_id).first()
     if not doc:
         raise Http404

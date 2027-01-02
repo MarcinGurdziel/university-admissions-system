@@ -1,4 +1,11 @@
-/* Rekrutacja PK — arkusz stylów portalu webowego (paleta Qt, kontrast WCAG AA, responsywność, płynne przejścia) */
+/* ==========================================================================
+ * Rekrutacja PK — główny arkusz stylów portalu webowego
+ * Odpowiada za spójny wygląd portalu (zgodny z aplikacją desktopową Qt),
+ * obsługę motywu jasnego i ciemnego, kontrast WCAG AA, komponenty formularzy,
+ * tabel, harmonogramu, map oraz responsywność (RWD) na urządzeniach mobilnych.
+ * ========================================================================== */
+
+/* Motyw jasny (domyślny): zmienne kolorów uczelni, powierzchni, statusów, zaokrągleń i cieni */
 :root {
   color-scheme: light;
   --pk-brand-navy: #062B55;
@@ -48,6 +55,11 @@
   --shadow-md: 0 8px 24px rgba(6, 43, 85, 0.09);
 }
 
+/* ==========================================================================
+ * Tryb ciemny (aktywowany atrybutem data-theme="dark" na elemencie <html>)
+ * Nadpisuje paletę powierzchni, tekstów, obramowań, chipów statusów i cieni
+ * z zachowaniem czytelnego kontrastu dla ekranów w ciemnym otoczeniu.
+ * ========================================================================== */
 :root[data-theme="dark"] {
   color-scheme: dark;
   --pk-navy: #E7F1FF;
@@ -950,6 +962,7 @@ tbody tr:hover { background: var(--pk-hover); }
 .support-threads a:hover, .support-threads a[aria-current] { background: var(--pk-hover); }
 .support-threads a span { color: var(--pk-muted); font-size: 12px; }
 
+/* Tabele i układ panelu komisji (kolejka weryfikacji zgłoszeń oraz tabela ofert kierunków) */
 [data-background-poll].htmx-added, [data-background-poll] .htmx-added { animation: none; }
 .staff-table-wrap, .table-wrap, .card, .btn-row > *, .field, .inline-input { min-width: 0; max-width: 100%; }
 #review-table-container { scroll-margin-top: 68px; }
@@ -965,11 +978,17 @@ tbody tr:hover { background: var(--pk-hover); }
 .staff-table .chip-wrap { max-width: 100%; }
 .offers-table .field-hint { overflow-wrap: anywhere; }
 
+/* ==========================================================================
+ * Końcowe reguły responsywne (RWD) dla sekcji wsparcia, tabel komisji i widoku mobilnego
+ * ========================================================================== */
+
+/* Tablet i mniejsze ekrany (<= 960px): układ jednokolumnowy czatu wsparcia i ukrycie zwiniętego menu */
 @media (max-width: 960px) {
   .support-layout { grid-template-columns: minmax(0, 1fr); }
   .sidebar:not(.open) { visibility: hidden; }
 }
 
+/* Mały tablet i smartfon (<= 720px): zamiana szerokich tabel komisji na czytelne pionowe karty */
 @media (max-width: 720px) {
   .staff-table-wrap { border: none; background: transparent; overflow: visible; }
   .staff-table, .staff-table tbody { display: block; }
@@ -996,6 +1015,7 @@ tbody tr:hover { background: var(--pk-hover); }
   .staff-table .pk-marquee-active { mask-image: none; }
 }
 
+/* Smartfon (<= 560px): powiększone przyciski dotykowe, układ pionowy akcji zgłoszenia i skrócona nazwa konta */
 @media (max-width: 560px) {
   .theme-options button { min-height: 42px; }
   .commission-review-filters input { flex-basis: 100%; }
@@ -1022,6 +1042,7 @@ tbody tr:hover { background: var(--pk-hover); }
   .client-account-name { display: none; }
   .client-account-short { display: inline; }
 }
+/* Bardzo wąskie ekrany (<= 400px): ukrycie zegara w pasku górnym dla zachowania miejsca na menu */
 @media (max-width: 400px) {
   .client-clock { display: none; }
 }

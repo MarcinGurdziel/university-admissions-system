@@ -1,4 +1,11 @@
-"""Spójne kopie zapasowe ZIP z sumami kontrolnymi SHA-256 oraz odtwarzanie do nowej bazy PostgreSQL."""
+"""Moduł tworzenia i odtwarzania spójnych kopii zapasowych systemu Rekrutacja PK.
+
+Odpowiada za bezpieczne spakowanie całej bazy danych PostgreSQL, załączonych dokumentów
+kandydatów, zdjęć oraz treści redakcyjnych do jednego archiwum ZIP opatrzonego sumami
+kontrolnymi SHA-256. Współpracuje z modułem `portable.py` (ścieżki danych i konfiguracja)
+oraz panelem administratora i poleceniem `--restore` w `start.py`, umożliwiając pewne
+przywrócenie naboru bez ryzyka uszkodzenia aktualnej bazy.
+"""
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -27,6 +34,7 @@ def _pg_tool(name):
 
 
 def _run_pg(cmd, *, env, timeout):
+    """Uruchamia narzędzie linii poleceń PostgreSQL z ukrytym oknem konsoli w systemie Windows."""
     kwargs = {'env': env, 'check': True, 'capture_output': True, 'timeout': timeout}
     if os.name == 'nt' and HIDDEN:
         kwargs['creationflags'] = HIDDEN
@@ -34,11 +42,17 @@ def _run_pg(cmd, *, env, timeout):
 
 
 def make_backup():
-    """Tworzy spójne archiwum ZIP ze zrzutem bazy (pg_dump -Fc), dokumentami oraz manifestem sum SHA-256."""
+    """Tworzy pełną, spójną kopię zapasową naboru w pliku ZIP.
+
+    Blokuje na chwilę zapisy kampanii, zrzuca bazę danych PostgreSQL, dołącza dokumenty
+    kandydatów i materiały redakcyjne, a następnie zapisuje plik manifest.json z sumami
+    kontrolnymi SHA-256 do późniejszej weryfikacji integralności.
+    """
     from django.conf import settings
     from django.db import transaction
     from admissions.models import Campaign, Application, Document, HousingApplication, ProfileDocument, Publication, ProfilePhoto
     with transaction.atomic():
+        # Blokada wierszy kampanii zapewnia spójny obraz danych między zrzutem bazy a kopią plików.
         list(Campaign.objects.select_for_update().order_by('id'))
         dest = DATA / 'backups'
         dest.mkdir(parents=True, exist_ok=True)
@@ -71,6 +85,7 @@ def make_backup():
             for records in (Document.objects.all(), ProfilePhoto.objects.all(), ProfileDocument.objects.all()):
                 for doc in records.iterator():
                     files['documents/' + doc.file.name.replace('\\', '/')] = Path(doc.file.path)
+            # Budowanie spisu zawartości kopii: liczby kluczowych rekordów oraz odciski SHA-256 wszystkich plików.
             manifest = {'format': 1, 'created_at': stamp, 'postgres_major': '17',
                         'demo_password': demo_pw,
                         'counts': {'applications': Application.objects.count(), 'documents': Document.objects.count(),
@@ -85,12 +100,18 @@ def make_backup():
 
 
 def restore_backup(path, activate=True):
-    """Weryfikuje manifest SHA-256 i ścieżki archiwum ZIP, odtwarza kopię do nowej bazy oraz opcjonalnie przełącza profil."""
+    """Sprawdza integralność archiwum kopii zapasowej i odtwarza ją do nowej, osobnej bazy PostgreSQL.
+
+    Weryfikuje rozmiar manifestu, dozwolone ścieżki plików (ochrona przed atakiem Zip Slip)
+    oraz sumy kontrolne SHA-256. Po załadowaniu danych porównuje liczbę rekordów z manifestem
+    i — jeśli włączono `activate` — przełącza lokalną instalację na odtworzoną bazę.
+    """
     cfg = config()
     stamp = datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S_%f')
     target = (DATA / 'restored' / stamp).resolve()
     target.mkdir(parents=True, exist_ok=False)
     with zipfile.ZipFile(path) as z:
+        # Ograniczenie rozmiaru manifestu i weryfikacja wersji formatu przed rozpakowaniem jakichkolwiek danych.
         manifest_info = z.getinfo('manifest.json')
         if manifest_info.file_size > 10 * 1024 * 1024:
             raise ValueError('Plik manifest.json w kopii jest zbyt duży.')
@@ -98,6 +119,7 @@ def restore_backup(path, activate=True):
         if manifest.get('format') != 1 or manifest.get('postgres_major') != '17':
             raise ValueError('Nieobsługiwany format kopii lub wersja PostgreSQL.')
         for name, checksum in manifest['files'].items():
+            # Ochrona przed wydostaniem się plików poza katalog docelowy oraz sprawdzanie integralności SHA-256.
             file = (target / name).resolve()
             allowed_entry = (
                 name in ('database.dump', 'editorial.json')
@@ -113,6 +135,7 @@ def restore_backup(path, activate=True):
                 raise ValueError('Suma kontrolna kopii nie zgadza się: ' + name)
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_bytes(content)
+    # Odtwarzanie trafia zawsze do nowej, niezależnej bazy danych, aby nie nadpisać bieżących danych naboru.
     dbname = 'pk_restore_' + stamp
     db_host = os.environ.get('PK_DB_HOST', '127.0.0.1')
     credentials = dict(host=db_host, port=cfg['db_port'], user='pk_owner', password=cfg['owner_password'])
@@ -137,6 +160,7 @@ def restore_backup(path, activate=True):
         # Wysyłka e-mail mogła już zostać zrealizowana między wykonaniem kopii a jej odtworzeniem.
         if conn.execute("SELECT to_regclass('public.admissions_emaildelivery')").fetchone()[0]:
             conn.execute("UPDATE admissions_emaildelivery SET state='cancelled' WHERE state='pending'")
+    # Atomowe przełączenie konfiguracji lokalnej i plików redakcyjnych (zapis do pliku .tmp i podmiana).
     if activate:
         cfg['active_database'] = dbname
         cfg['documents_path'] = str(target / 'documents')

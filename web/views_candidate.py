@@ -1,4 +1,10 @@
-"""Widoki portalu kandydata: pulpit, profil, zgłoszenia, ślubowanie, akademiki oraz powiadomienia."""
+"""Widoki panelu kandydata w portalu webowym Rekrutacji PK.
+
+Obsługuje wszystkie czynności kandydata w trakcie naboru: pulpit z najbliższymi zadaniami,
+uzupełnianie profilu (dane osobowe, adres z geokodowaniem, wyniki matur i załączniki),
+składanie i obsługę zgłoszeń, ślubowanie, podgląd legitymacji, wnioski o akademik oraz
+powiadomienia. Korzysta z logiki biznesowej modułu ``admissions`` oraz wspólnych helperów z ``web``.
+"""
 from html import escape
 from pathlib import Path
 from django.conf import settings
@@ -37,6 +43,7 @@ def dashboard_view(request):
     apps = user_applications(user, campaign, include_preview=False)
     housing_request = campaign.housing_requests.filter(candidate=user).only('status').first() if campaign else None
 
+    # Dobieramy najważniejszą akcję dla kandydata na pulpicie (od najpilniejszej: ślubowanie, decyzja/poprawka, oczekiwanie).
     pending = next((a for a in apps if a.get('can_oath')), None)
     pending = pending or next((a for a in apps if a['status'] in ('qualified', 'correction', 'draft')), None)
     pending = pending or next((a for a in apps if a['status'] in ('confirmed', 'submitted', 'verified')), None)
@@ -56,6 +63,7 @@ def dashboard_view(request):
         if ends:
             next_deadline = fmt_dt(ends[0])
 
+    # Zamieniamy na klikalne linki wyłącznie znane, zaufane adresy uczelni z białej listy (ochrona przed XSS/phishingiem).
     ed_links = editorial.get_links()
     camp_links = editorial.get_campus()['links']
     dept_plans = ed_links['department_plans']
@@ -96,6 +104,7 @@ def profile_view(request):
             if op == 'demo_identity':
                 if not campaign or campaign.demo_clock is None:
                     raise DjangoValidationError('Dane demonstracyjne są dostępne wyłącznie w trybie demo.')
+                # Zapisujemy profil, dyplom, średnią i matury w jednej transakcji z blokadą konta użytkownika.
                 with transaction.atomic():
                     User.objects.select_for_update().get(pk=user.pk)
                     CandidateIdentity.objects.get_or_create(user=user, defaults={'pesel': demo_pesel(user.pk)})
@@ -117,6 +126,7 @@ def profile_view(request):
             bound.update(address=address_payload, exams=exams)
             address_vals = profiles.address_values(address_payload)
             existing_res = Residence.objects.filter(user=user).first()
+            # Geokodowanie uruchamiamy tylko przy ręcznym żądaniu albo zmianie pól adresu wpływających na współrzędne.
             address_needs_geocode = (
                 op == 'save_and_locate'
                 or not existing_res
@@ -157,6 +167,7 @@ def profile_view(request):
                 allowed_subjects = set(AllowedSubject.objects.values_list('subject', flat=True)) | {'matematyka'}
                 allowed_professions = set(AllowedProfession.objects.values_list('name', flat=True))
 
+                # Zapisujemy profil, dyplom, średnią i matury w jednej transakcji z blokadą konta użytkownika.
                 with transaction.atomic():
                     locked = User.objects.select_for_update().get(pk=user.pk)
                     person_payload = {
@@ -229,6 +240,7 @@ def profile_view(request):
 
 @web_view(roles=('candidate',))
 def upload_profile_photo_view(request):
+    """Zapisuje nowe zdjęcie legitymacyjne w profilu kandydata i wraca na poprzednią stronę."""
     if request.method != 'POST':
         return redirect('/profil')
     next_url = safe_redirect_target(request, request.POST.get('next'), '/profil')
@@ -241,6 +253,7 @@ def upload_profile_photo_view(request):
 
 @web_view(roles=('candidate',))
 def upload_profile_document_view(request):
+    """Dodaje lub zastępuje dokument w profilu kandydata (np. świadectwo maturalne, dyplom, portfolio)."""
     if request.method != 'POST':
         return redirect('/profil')
     next_url = safe_redirect_target(request, request.POST.get('next'), '/profil')
@@ -253,6 +266,7 @@ def upload_profile_document_view(request):
 
 @web_view(roles=('candidate',))
 def applications_view(request):
+    """Wyświetla listę wszystkich zgłoszeń kandydata złożonych lub rozpoczętych w wybranej edycji."""
     campaign = selected_campaign(request)
     apps = user_applications(request.web_user, campaign)
     offers_by_id = {o['id']: o for o in catalog_offers(campaign, offer_ids={a['offer_id'] for a in apps})} if apps else {}
@@ -266,6 +280,7 @@ def applications_view(request):
 
 @web_view(roles=('candidate',))
 def create_application_view(request, offer_id):
+    """Tworzy roboczy szkic zgłoszenia na wybraną ofertę kierunku i kieruje kandydata do jego szczegółów."""
     if request.method != 'POST':
         return redirect(f'/kierunki/{offer_id}')
     try:
@@ -328,6 +343,7 @@ def application_detail_view(request, app_id):
     offer = catalog_offers(app_obj.offer.campaign, offer_ids=[app_obj.offer_id])[0]
     editable = app_obj.status in ('draft', 'correction') and offer['open']
     app_data = single_application(user, app_id, include_preview=not editable)
+    # Dla edytowalnego szkicu przeliczamy symulację punktacji na bieżąco z aktualnego stanu profilu.
     preview_error = ''
     if editable:
         try:
@@ -358,6 +374,7 @@ def application_detail_view(request, app_id):
     if app_data['bonus_claimed'] or 'bonus' in latest or 'bonus' in profile_docs:
         required_rows.append(('bonus', 'Olimpiada lub inne osiągnięcie', False))
 
+    # Dla szkicu pokazujemy najnowszą wersję dokumentu z profilu, bo zostanie ona skopiowana w momencie wysłania.
     doc_rows = []
     for kind, title, is_required in required_rows:
         attached = latest.get(kind)
@@ -383,6 +400,7 @@ def application_detail_view(request, app_id):
         'decision': e.decision, 'score': str(e.score) if e.score is not None else None,
     } for e in app_obj.ranking_entries.select_related('publication__round').order_by('-publication__published_at')]
 
+    # Zamieniamy na klikalne linki wyłącznie znane, zaufane adresy uczelni z białej listy (ochrona przed XSS/phishingiem).
     ed_links = editorial.get_links()
     dept_plans = ed_links['department_plans']
     return render(request, 'web/candidate/application_detail.html', {
@@ -415,6 +433,7 @@ def application_detail_view(request, app_id):
 
 @web_view(roles=('candidate',))
 def student_card_view(request, app_id):
+    """Wyświetla podgląd elektronicznej legitymacji studenckiej po złożeniu ślubowania przez kandydata."""
     app_obj = Application.objects.select_related('offer__campaign').filter(pk=app_id, candidate=request.web_user).first()
     if not app_obj or not app_obj.sworn_at:
         return redirect_with_flash('/zgloszenia', 'Podgląd legitymacji jest dostępny po złożeniu ślubowania.', 'info', request)
@@ -446,6 +465,7 @@ def housing_view(request):
     data = housing.housing_workspace(user, campaign, residence)
     req = data['request']
     selected_code = req['allocated']['code'] if (req and req['allocated']) else (req['preferred'] if req else '')
+    # Zamieniamy na klikalne linki wyłącznie znane, zaufane adresy uczelni z białej listy (ochrona przed XSS/phishingiem).
     ed_links = editorial.get_links()
     return render(request, 'web/candidate/housing.html', {
         'active_nav': 'housing',
@@ -474,6 +494,7 @@ def notifications_view(request):
         query = f'?page={raw_page}' if raw_page.isascii() and raw_page.isdigit() and len(raw_page) < 10 else ''
         return redirect(f'/powiadomienia{query}#powiadomienie-{notice.pk}')
 
+    # Zamieniamy na klikalne linki wyłącznie znane, zaufane adresy uczelni z białej listy (ochrona przed XSS/phishingiem).
     ed_links = editorial.get_links()
     from admissions import campus as campus_defaults
     trusted = {

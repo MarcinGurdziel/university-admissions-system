@@ -1,4 +1,10 @@
-"""Dane osobowe kandydata, geokodowanie adresu przez GUGiK oraz dołączanie dokumentów profilowych."""
+"""Walidacja danych osobowych kandydata, geokodowanie adresu (GUGiK) oraz kopiowanie dokumentów z profilu.
+
+Plik dba o poprawność danych wprowadzanych w zakładce „Mój profil” (PESEL, telefon, e-mail,
+link HTTPS do portfolio, adres zamieszkania) oraz wyznacza współrzędne geograficzne domu przez
+publiczną usługę Geoportalu GUGiK na potrzeby wyliczania odległości przy wniosku o akademik.
+Odpowiada też za automatyczne dołączanie wielokrotnych dokumentów profilowych do kolejnych zgłoszeń.
+"""
 from decimal import Decimal
 from math import asin, cos, radians, sin, sqrt
 import re
@@ -30,12 +36,14 @@ DEMO_RESIDENCES = (
 
 
 def demo_residence(serial):
+    """Zwraca fikcyjny adres zamieszkania z gotowymi współrzędnymi dla konta demonstracyjnego."""
     city, street, building, postal_code, latitude, longitude = DEMO_RESIDENCES[serial % len(DEMO_RESIDENCES)]
     return {'city': city, 'street': street, 'building': building, 'postal_code': postal_code, 'apartment': '',
             'latitude': Decimal(latitude), 'longitude': Decimal(longitude)}
 
 
 def address_values(data):
+    """Czyści i sprawdza poprawność pól adresu zamieszkania (miejscowość, numer domu i kod 00-000)."""
     if not isinstance(data, dict) or any(not isinstance(data.get(key, ''), str) for key in ADDRESS_FIELDS):
         raise ValidationError('Podaj adres zamieszkania.')
     result = {key: ' '.join(data.get(key, '').split()) for key in ADDRESS_FIELDS}
@@ -47,6 +55,7 @@ def address_values(data):
 
 
 def phone_value(value):
+    """Normalizuje numer telefonu (usuwa spacje, nawiasy i myślniki) i sprawdza wymagany format 7–15 cyfr."""
     phone = re.sub(r'[ ()-]', '', str(value))
     if not re.fullmatch(r'\+?[0-9]{7,15}', phone):
         raise ValidationError('Wpisz poprawny numer telefonu kontaktowego.')
@@ -54,6 +63,7 @@ def phone_value(value):
 
 
 def secure_link(value):
+    """Sprawdza, czy podany link jest bezpiecznym adresem HTTPS bez znaków sterujących ani wbudowanych haseł."""
     url = str(value).strip()
     try:
         parsed = urlparse(url)
@@ -72,6 +82,7 @@ def secure_link(value):
 
 
 def notification_address(value):
+    """Waliduje opcjonalny adres e-mail przeznaczony do wysyłki powiadomień o zmianach w rekrutacji."""
     if not isinstance(value, str):
         raise ValidationError('Wpisz poprawny adres e-mail do powiadomień.')
     email = value.strip()
@@ -106,12 +117,14 @@ def save_person(user, data, *, new=False):
     if not address and not old:
         raise ValidationError('Podaj adres zamieszkania.')
     if address:
+        # Zmiana miejscowości, ulicy, numeru budynku lub kodu unieważnia wyznaczoną wcześniej lokalizację GPS.
         if not old or any(address[key] != getattr(old,key) for key in ADDRESS_FIELDS if key != 'apartment'):
             address.update(latitude=None, longitude=None)
         Residence.objects.update_or_create(user=user, defaults=address)
 
 
 def profile_complete(user):
+    """Sprawdza, czy kandydat uzupełnił minimalny zestaw danych osobowych wymagany do złożenia zgłoszenia."""
     return (CandidateIdentity.objects.filter(user=user).exists()
             and CandidateContact.objects.filter(user=user).exclude(phone='').exists()
             and Residence.objects.filter(user=user).exists())
@@ -128,6 +141,7 @@ def _street_name(value):
 
 
 class PostalCodeMismatch(ValidationError):
+    """Wyjątek sygnalizujący, że Geoportal znalazł jednoznaczny adres, ale z innym kodem pocztowym."""
     def __init__(self, postal_code):
         super().__init__(f'Geoportal wskazuje dla tego adresu kod pocztowy {postal_code}.')
         self.postal_code = postal_code
@@ -157,6 +171,7 @@ def geocode(address):
             if found_street != street and not (street and found_street.endswith(' ' + street)):
                 continue
             latitude, longitude = float(point['y']), float(point['x'])
+            # Odrzucamy punkty spoza przybliżonego obszaru Polski, aby odsiać błędne trafienia.
             if 49 <= latitude <= 55 and 14 <= longitude <= 25:
                 group = exact if found_street == street else abbreviated
                 group.append(((latitude, longitude), str(point.get('code') or '').strip()))
@@ -169,6 +184,7 @@ def geocode(address):
                if code == address.postal_code or codes == {''}]
     if _single_location(matches):
         return tuple(Decimal(str(value)).quantize(Decimal('0.000001')) for value in matches[0])
+    # Jeśli adres jest jednoznaczny, ale różni się kod pocztowy, zwracamy kandydatowi gotową podpowiedź.
     if exact and not matches and len(codes) == 1:
         code = next(iter(codes))
         if re.fullmatch(r'[0-9]{2}-[0-9]{3}', code) and _single_location([coordinates for coordinates, _ in exact]):
@@ -185,6 +201,7 @@ def distance_km(latitude, longitude, origin=MAIN_CAMPUS):
 
 
 def latest_documents(user):
+    """Zwraca najnowszą wersję każdego rodzaju dokumentu zapisanego w profilu kandydata."""
     return ProfileDocument.objects.filter(user=user).order_by('kind','-version').distinct('kind')
 
 

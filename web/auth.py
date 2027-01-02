@@ -1,8 +1,10 @@
-"""Uwierzytelnianie oparte na ciasteczkach oraz komunikaty flash dla portalu webowego.
+"""Uwierzytelnianie, obsługa sesji w ciasteczkach i zabezpieczenia widoków portalu webowego.
 
-Wykorzystuje istniejący model admissions.models.Session (brak dodatkowych tabel w bazie;
-zachowanie spójności schematu N02/N10). Ściśle ogranicza dostęp do portalu webowego do ról
-„candidate” oraz „commission” (administratorzy korzystają wyłącznie z aplikacji desktopowej).
+Odpowiada za rozpoznawanie zalogowanego użytkownika (kandydata lub członka komisji),
+wyświetlanie jednorazowych komunikatów po akcjach (flash), ochronę przed nadmierną liczbą
+prób logowania oraz bezpieczne przekierowania. Współdzieli tabelę sesji z modułem
+``admissions`` (bez dodatkowych tabel w bazie), a dostęp administratorów blokuje wyłącznie
+na rzecz aplikacji desktopowej.
 """
 from functools import wraps
 import hashlib
@@ -29,6 +31,7 @@ def get_web_session(request):
     raw = request.COOKIES.get(COOKIE_NAME, '')
     if not raw or len(raw) > 200:
         return None, None
+    # W bazie przechowujemy wyłącznie skrót tokenu, aby wyciek tabeli nie pozwalał przejąć sesji.
     digest = hashlib.sha256(raw.encode('utf-8')).hexdigest()
     session = (Session.objects.select_related('user')
                .filter(key_hash=digest, expires_at__gt=timezone.now(), user__is_active=True)
@@ -39,6 +42,7 @@ def get_web_session(request):
 
 
 def attach_web_user(request):
+    """Dołącza do żądania aktywnego użytkownika portalu oraz jego sesję (z buforowaniem w obrębie żądania)."""
     if not hasattr(request, 'web_user'):
         user, session = get_web_session(request)
         request.web_user = user
@@ -57,11 +61,13 @@ def set_session_cookie(response, raw_token, request):
 
 
 def clear_session_cookie(response):
+    """Usuwa z przeglądarki ciasteczko sesji przy wylogowaniu lub wygaśnięciu uprawnień."""
     response.delete_cookie(COOKIE_NAME, path='/', samesite='Lax')
     return response
 
 
 def set_flash(response, message, level='info', request=None):
+    """Zapisuje w podpisanym ciasteczku krótki komunikat (sukces/ostrzeżenie/błąd) do wyświetlenia po przekierowaniu."""
     payload = _signer.sign_object({'level': level, 'text': str(message)})
     response.set_cookie(
         FLASH_COOKIE, payload,
@@ -72,6 +78,7 @@ def set_flash(response, message, level='info', request=None):
 
 
 def consume_flash(request):
+    """Odczytuje i weryfikuje podpis jednorazowego komunikatu flash przesłanego w ciasteczku."""
     raw = request.COOKIES.get(FLASH_COOKIE, '')
     if not raw:
         return None
@@ -85,6 +92,7 @@ def consume_flash(request):
 
 
 def redirect_with_flash(url, message, level='success', request=None):
+    """Przekierowuje użytkownika na wskazany adres i dołącza komunikat o wyniku wykonanej operacji."""
     response = redirect(url)
     return set_flash(response, message, level=level, request=request)
 
@@ -147,6 +155,7 @@ def login_rate_limited(request, *, scope='login', limit=40, window=60, account='
 
 
 def selected_campaign(request):
+    """Zwraca wybraną przez użytkownika edycję rekrutacji (z parametru lub ciasteczka) albo bieżącą domyślną."""
     value = request.GET.get('campaign_id') or request.POST.get('campaign_id') or request.COOKIES.get(CAMPAIGN_COOKIE)
     if value and str(value).isdigit():
         found = Campaign.objects.filter(pk=int(value)).first()
@@ -191,6 +200,7 @@ def web_view(roles=None):
                         'message': 'Ta część portalu jest niedostępna dla Twojej roli.',
                     }, status=403)
             response = view_func(request, *args, **kwargs)
+            # Czyścimy jednorazowy komunikat flash po wyświetleniu strony, jeśli widok nie ustawił nowego.
             if request.COOKIES.get(FLASH_COOKIE) and FLASH_COOKIE not in response.cookies:
                 response.delete_cookie(FLASH_COOKIE, path='/', samesite='Lax')
             return response

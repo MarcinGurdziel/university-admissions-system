@@ -1,8 +1,9 @@
-"""Dedykowana warstwa trwałości dla pk-notification-audit (wzorzec Database per Service).
+"""Warstwa zapisu zdarzeń i dziennika audytu dla mikroserwisu `pk-notification-audit`.
 
-Obsługuje niezależną bazę PostgreSQL przez NOTIFICATION_DB_URL w Dockerze/produkcji
-oraz niezależną bazę SQLite lokalnie na potrzeby lekkiego rozwoju i testów jednostkowych.
-Gwarantuje idempotentne przyjmowanie zdarzeń przez klucz główny PRIMARY KEY (event_id) oraz rejestr DLQ.
+Zarządza osobną bazą danych tego mikroserwisu (PostgreSQL w Dockerze lub lekki SQLite
+w testach lokalnych), dbając o to, aby każde zdarzenie z kolejki Kafka zostało zapisane
+dokładnie raz (ochrona przed duplikatami po `event_id`) oraz aby błędne wiadomości trafiały
+do osobnej tabeli kolejki błędów (DLQ). Współpracuje z `consumer.py` oraz `app.py`.
 """
 from datetime import datetime, timezone
 import json
@@ -51,6 +52,7 @@ class EventStore:
 
     @property
     def backend_name(self):
+        """Zwraca nazwę aktywnego silnika bazy danych ('postgresql' lub 'sqlite')."""
         return 'postgresql' if self.is_postgres else 'sqlite'
 
     def _pg_connect(self):
@@ -184,6 +186,7 @@ class EventStore:
         return {'status': 'processed', 'event_id': row[0], 'latency_ms': latency_ms}
 
     def recent_events(self, *, limit=20, topic='', actor_id=None):
+        """Pobiera ostatnie zapisane zdarzenia audytowe z opcjonalnym filtrowaniem po temacie i użytkowniku."""
         lim = max(1, min(int(limit), 100))
         clauses = []
         params = []
@@ -192,8 +195,12 @@ class EventStore:
             clauses.append(f'topic={placeholder}')
             params.append(topic)
         if actor_id is not None:
-            clauses.append(f"(actor_id={placeholder} OR topic='pk.admissions.rankings')")
-            params.append(int(actor_id))
+            # Kandydat widzi swoje własne zdarzenia oraz publiczne zdarzenia publikacji list rankingowych.
+            clauses.append(
+                f"(actor_id={placeholder} OR (topic='pk.admissions.rankings' "
+                f"AND (event_type LIKE {placeholder} OR event_type LIKE {placeholder})))"
+            )
+            params.extend((int(actor_id), 'publication.%', 'ranking.%'))
         where = (' WHERE ' + ' AND '.join(clauses)) if clauses else ''
         params.append(lim)
         query_sql = f'SELECT * FROM processed_events{where} ORDER BY processed_at DESC LIMIT {placeholder}'
@@ -211,6 +218,7 @@ class EventStore:
         return rows
 
     def dlq_entries(self, limit=25):
+        """Zwraca ostatnie odrzucone komunikaty zapisane w kolejce błędów (Dead Letter Queue)."""
         lim = max(1, min(int(limit), 100))
         with self._lock:
             if self.is_postgres:

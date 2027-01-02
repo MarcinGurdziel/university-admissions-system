@@ -1,3 +1,9 @@
+"""Migracja przenosząca zdjęcia ze zgłoszeń do wspólnego profilu kandydata i aktualizująca strażników SQL.
+
+Konsoliduje dotychczasowe zdjęcia przypisane osobno do zgłoszeń w wersjonowane zdjęcia profilowe
+(`ProfilePhoto`), uzupełnia fikcyjne numery PESEL oraz czesne dla edycji demo, a następnie aktualizuje
+wyzwalacze PostgreSQL tak, aby ślubowanie wskazywało na niezmienne, zaakceptowane zdjęcie z profilu.
+"""
 from collections import defaultdict
 
 from django.db import migrations
@@ -8,6 +14,7 @@ from admissions.tuition import demo_tuition
 
 
 def transfer(apps, schema_editor):
+    """Przenosi istniejące zdjęcia ze zgłoszeń do `ProfilePhoto` oraz uzupełnia dane demo (PESEL, czesne)."""
     Application = apps.get_model('admissions', 'Application')
     Document = apps.get_model('admissions', 'Document')
     ProfilePhoto = apps.get_model('admissions', 'ProfilePhoto')
@@ -50,6 +57,7 @@ def transfer(apps, schema_editor):
             offer.save(update_fields=['tuition_per_semester'])
 
 
+# Zaktualizowane wyzwalacze PostgreSQL chroniące niezmienność ślubowania i wersji zdjęć w profilu.
 OATH_GUARD = """
 CREATE OR REPLACE FUNCTION pk_oath_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -86,9 +94,11 @@ SET CONSTRAINTS ALL IMMEDIATE;
 
 
 class Migration(migrations.Migration):
+    """Migruje zdjęcia kandydatów do modelu profilowego, aktualizuje strażników SQL i usuwa stare pole."""
     dependencies = [('admissions', '0006_candidate_profile_and_tuition')]
     operations = [
         migrations.RunPython(transfer),
+        # Po przeniesieniu zdjęć przełączamy wyzwalacz ślubowania na `oath_photo_id` i blokujemy podmianę `ProfilePhoto`.
         migrations.RunSQL(OATH_GUARD),
         migrations.RemoveField(model_name='application', name='photo_approved'),
     ]

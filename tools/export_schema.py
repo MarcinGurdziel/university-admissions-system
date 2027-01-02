@@ -1,4 +1,9 @@
-"""Eksport rzeczywistego schematu DDL z PostgreSQL (pg_dump --schema-only), bez wierszy, haseł i uprawnień ról."""
+"""Eksport czystego schematu DDL bazy danych PostgreSQL do pliku `database/schema.sql`.
+
+Skrypt korzysta z lokalnego narzędzia `pg_dump` (uruchamianego przez moduł `portable`) i zapisuje
+wyłącznie definicje tabel, widoków, indeksów oraz wyzwalaczy systemu Rekrutacja PK — bez wierszy
+kandydatów, haseł ani uprawnień ról, dzięki czemu wynik można bezpiecznie dołączać do repozytorium.
+"""
 from pathlib import Path
 import os
 import subprocess
@@ -15,6 +20,7 @@ running = subprocess.run([str(PG / 'pg_ctl.exe'), '-D', str(DATA / 'postgres'), 
 try:
     start_database()
     target = ROOT / 'database' / 'schema.sql'
+    # Flagi --schema-only, --no-owner i --no-acl gwarantują czysty, przenośny zrzut samej struktury bazy.
     subprocess.run([str(PG / 'pg_dump.exe'), '-h', '127.0.0.1', '-p', str(cfg['db_port']),
                     '-U', 'pk_owner', '-d', cfg.get('active_database', 'rekrutacja'),
                     '--schema-only', '--no-owner', '--no-acl', '-f', str(target)],

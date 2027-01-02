@@ -1,4 +1,10 @@
-"""Komponenty pulpitu kandydata: karuzela zdjęć kampusu i panel zasobów uczelnianych."""
+"""Komponenty pulpitu kandydata: karuzela zdjęć kampusu i panel zasobów uczelnianych.
+
+Obecnie z aplikacji desktopowej loguje się wyłącznie administrator (kandydaci i komisja
+korzystają z portalu webowego w przeglądarce), a niniejszy moduł pozostaje w kodzie dla
+zachowania pełnej kompatybilności testów GUI oraz spójności z dokumentacją projektu.
+Korzysta z zasobów graficznych w katalogu assets oraz helperów z photos.py i discover.py.
+"""
 import os
 
 from PySide6.QtCore import QEasingCurve, QRectF, QSize, Qt, QTimer, QUrl, QVariantAnimation
@@ -45,16 +51,20 @@ class PhotoStage(QWidget):
         self.setAccessibleName(SLIDES[0][1])
 
     def sizeHint(self):
+        """Zwraca preferowany rozmiar sceny zdjęć zachowujący panoramiczne proporcje 3:1."""
         return QSize(540, 180)
 
     def heightForWidth(self, width):
+        """Wylicza wysokość sceny proporcjonalnie do bieżącej szerokości kafelka (1/3 szerokości)."""
         return round(width / 3)
 
     def set_progress(self, value):
+        """Ustawia postęp animacji przenikania (0.0–1.0) i zleca przerysowanie zdjęcia."""
         self.progress = value
         self.update()
 
     def select(self, index, animate):
+        """Przełącza aktywny slajd na podany indeks z opcjonalnym płynnym przenikaniem."""
         self.animation.stop()
         self.previous, self.current = self.current, index
         self.setAccessibleName(SLIDES[index][1])
@@ -63,6 +73,7 @@ class PhotoStage(QWidget):
             self.animation.start()
 
     def paintEvent(self, event):
+        """Rysuje zaokrąglony kadr aktualnego zdjęcia oraz półprzezroczystą warstwę przejścia."""
         painter = QPainter(self)
         painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         area = QRectF(self.rect())
@@ -77,6 +88,7 @@ class PhotoStage(QWidget):
         self.draw_slide(painter, area, self.current)
 
     def draw_slide(self, painter, area, index):
+        """Rysuje pojedynczy slajd: plakat kampanii w całości, a pozostałe zdjęcia kadrem typu cover."""
         photo = self.images[index]
         slide_path = SLIDES[index][0]
         if slide_path == CAMPAIGN_SLIDE[0] and not photo.isNull():
@@ -113,6 +125,7 @@ class CampusSlideshow(QFrame):
             arrow.setFixedWidth(36)
             arrow.setStyleSheet('QPushButton { padding: 5px 6px; }')
             row.addWidget(arrow)
+        # Szanujemy ustawienie ograniczenia ruchu (PK_REDUCE_MOTION=1), wyłączając automatyczne przewijanie.
         self.animated = os.environ.get('PK_REDUCE_MOTION') != '1'
         self.timer = QTimer(self, interval=7500)
         self.timer.timeout.connect(lambda: self.move(1))
@@ -128,6 +141,7 @@ class CampusSlideshow(QFrame):
             self.timer.start()
 
     def toggle(self):
+        """Wstrzymuje albo wznawia automatyczne przewijanie slajdów w karuzeli."""
         if self.timer.isActive():
             self.timer.stop()
             self.pause.setText('Wznów')
@@ -136,6 +150,7 @@ class CampusSlideshow(QFrame):
             self.pause.setText('Wstrzymaj')
 
     def move(self, step):
+        """Przesuwa karuzelę o zadaną liczbę pozycji (-1 lub +1) i resetuje licznik czasu."""
         index = (self.stage.current + step) % len(SLIDES)
         self.stage.select(index, self.animated)
         self.update_caption(index)
@@ -143,6 +158,7 @@ class CampusSlideshow(QFrame):
             self.timer.start()
 
     def update_caption(self, index):
+        """Aktualizuje tytuł i przypisanie autorstwa dla aktualnie wyświetlanego zdjęcia."""
         path, title, credit = SLIDES[index]
         if path.startswith('krakow/'):
             photo = krakow_credits()[path.split('/')[1].removesuffix('.jpg')]
@@ -152,6 +168,7 @@ class CampusSlideshow(QFrame):
 
 
 def brand_button(brand, name, url, *, icon_only=False):
+    """Tworzy kolorowy przycisk z logo medium społecznościowego otwierający zewnętrzny link w przeglądarce."""
     control = button('' if icon_only else name, lambda: QDesktopServices.openUrl(QUrl(url)))
     control.setIcon(QIcon(str(ROOT / 'assets' / 'brands' / f'{brand}.png')))
     control.setIconSize(QSize(18, 18))

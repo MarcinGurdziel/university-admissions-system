@@ -1,9 +1,20 @@
-"""Wykonywalne dowody normalizacji (1NF–6NF, BCNF, DKNF) na rzeczywistych relacjach projektu; bez zapisów produkcyjnych."""
+"""Wykonywalne dowody normalizacji bazy danych (1NF–6NF, BCNF, DKNF) na rzeczywistych relacjach projektu.
+
+Plik uruchamia zestaw zapytań kontrolnych w wycofywanej transakcji PostgreSQL, aby praktycznie
+potwierdzić, że struktura bazy systemu Rekrutacja PK chroni przed anomaliami zapisu i zachowuje
+bezstratność danych. Służy do weryfikacji i dokumentowania architektury bazy bez żadnych zapisów produkcyjnych.
+"""
+
+
 def run(conn):
-    """Weryfikuje w wycofywanej transakcji bezstratność dekompozycji i anomalie dla kolejnych postaci normalnych."""
+    """Weryfikuje bezstratność dekompozycji i demonstruje anomalie dla kolejnych postaci normalnych.
+
+    Wszystkie tabele tymczasowe i próby wywołania anomalii są uruchamiane w transakcji z wymuszonym
+    wycofaniem, a wyniki dowodów wracają w uporządkowanym słowniku.
+    """
     results = {}
     def difference(before, after):
-        """Zlicza różnicę symetryczną (EXCEPT ALL) między dwoma zapytaniami SQL."""
+        """Zlicza różnicę symetryczną (EXCEPT ALL) między wynikami dwóch zapytań SQL (0 oznacza identyczność)."""
         return conn.execute(f"""SELECT count(*) FROM (
             (({before}) EXCEPT ALL ({after})) UNION ALL (({after}) EXCEPT ALL ({before}))
         ) d""").fetchone()[0]
@@ -27,6 +38,7 @@ def run(conn):
             'unf': "string_agg(subject || ':' || value, ';') is a presentation of a repeating group, not canonical storage"}
         diff = difference('TABLE nf_exam', 'SELECT u.user_id,u.last_name,e.subject,e.level,e.value FROM nf_user u JOIN nf_result e USING(user_id)')
         assert diff == 0
+        # Demonstracja anomalii aktualizacji, wstawiania i usuwania w niepoprawnie spłaszczonej tabeli.
         conn.execute('SAVEPOINT anomaly')
         conn.execute("""UPDATE nf_exam SET last_name=last_name || ' (bledna zmiana)'
             WHERE ctid=(SELECT a.ctid FROM nf_exam a WHERE 1 < (SELECT count(*) FROM nf_exam b WHERE b.user_id=a.user_id) LIMIT 1)""")

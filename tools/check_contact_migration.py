@@ -1,9 +1,15 @@
-"""Weryfikacja spójności migracji i testów regresyjnych faktów kontaktowych 6NF w izolowanej instancji PostgreSQL."""
+"""Weryfikacja spójności migracji i testów regresyjnych faktów kontaktowych 6NF w izolowanej bazie PostgreSQL.
+
+Skrypt uruchamia całkowicie czystą, tymczasową instancję bazy danych systemu Rekrutacja PK
+(przez moduł `portable`), sprawdza brak nieutworzonych migracji Django w aplikacji `admissions`
+oraz wykonuje testy danych kontaktowych i wysyłki powiadomień e-mail.
+"""
 from pathlib import Path
 import os
 import sys
 import time
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+# Tymczasowy katalog danych izoluje sprawdzenie od produkcyjnej lub lokalnej bazy użytkownika.
 os.environ.setdefault('PK_DATA_DIR', str(Path(__file__).resolve().parents[1] / 'tmp' / f'contact-check-{time.time_ns()}'))
 from portable import initialize, stop_database
 try:

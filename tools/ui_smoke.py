@@ -1,4 +1,9 @@
-"""Renderowanie rzeczywistych okien i dialogów Qt wobec lokalnego API do weryfikacji układu oraz zrzutów ekranu."""
+"""Automatyczny test wizualny i funkcjonalny okien aplikacji desktopowej Qt wobec lokalnego API.
+
+Skrypt uruchamia interfejs `desktop.app.MainWindow` w trybie bezekranowym (`offscreen`), przechodzi
+przez widoki gościa, kandydata, komisji oraz administratora (na różnych etapach naboru: `open`,
+`planning`, `closed`, `sworn`), sprawdza geometrię układu i zapisuje zrzuty ekranu PNG do weryfikacji.
+"""
 import json
 import os
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
@@ -67,10 +72,12 @@ def sign_in(role):
 
 
 def label_named(container, name):
+    """Wyszukuje pierwszą etykietę `QLabel` o dokładnie podanej treści w zadanym widżecie."""
     return next(item for item in container.findChildren(QLabel) if item.text() == name)
 
 
 def origin(widget):
+    """Zwraca globalne współrzędne lewego górnego narożnika widżetu do kontroli wyrównania układu."""
     return widget.mapToGlobal(QPoint())
 
 
@@ -79,12 +86,14 @@ def modal_capture(name, method, inspect=None, prepare=None):
     errors = []
 
     def setup():
+        """Wykonuje opcjonalne przygotowanie stanu dialogu modalnego przed wykonaniem kontroli i zrzutu."""
         try:
             prepare(app.activeModalWidget())
         except Exception as error:
             errors.append(error)
 
     def shoot():
+        """Weryfikuje aktywne okno modalne, zapisuje jego zrzut PNG i zamyka dialog."""
         modal = app.activeModalWidget()
         try:
             assert modal
@@ -111,7 +120,9 @@ def check_entry_frame(page):
     opened = []
 
     class WindowObserver(QObject):
+        """Filtr zdarzeń Qt wykrywający nieoczekiwane otwarcie dodatkowych okien podczas animacji strony."""
         def eventFilter(self, widget, event):
+            """Rejestruje zdarzenia pojawienia się nowych okien najwyższego poziomu w czasie przejścia."""
             if event.type() == QEvent.Type.Show and isinstance(widget, QWidget) and widget.isWindow():
                 opened.append(widget.metaObject().className())
             return False
@@ -202,6 +213,7 @@ if stage == 'sworn':
     candidate = next(a for a in window.data['applications'] if a['sworn_at'])
 
     def check_application(modal):
+        """Sprawdza poprawność kolejności i układu sekcji w oknie przyjętego zgłoszenia po ślubowaniu."""
         welcome = label_named(modal, 'Gratulacje! Zaczynasz nowy rozdział.')
         preparation = label_named(modal, 'Przygotuj się do pierwszych zajęć')
         assert origin(welcome).y() < origin(preparation).y()
@@ -210,6 +222,7 @@ if stage == 'sworn':
         assert abs(documents.y() - identity.y()) <= 2 and documents.x() > identity.x()
 
     def check_card(modal):
+        """Weryfikuje widoczność i poprawny format dat ważności w oknie elektronicznej legitymacji."""
         first, last = (date.fromisoformat(candidate[key]).strftime('%d.%m.%Y')
                        for key in ['card_valid_from', 'card_valid_until'])
         validity = label_named(modal, f'Ważność od {first} do {last}')
@@ -232,6 +245,7 @@ if stage == 'planning':
     errors = []
 
     def check_terms():
+        """Sprawdza widoczność skonfigurowanego czesnego w dialogu warunków oferty i zapisuje zrzut ekranu."""
         modal = app.activeModalWidget()
         try:
             terms = modal.findChild(OfferTerms)
@@ -410,6 +424,7 @@ for role in ['kandydat', 'komisja', 'admin']:
         assert not window.nav_buttons['ranking'].icon().isNull()
         candidate=next(a for a in window.data['applications'] if a['email']=='kandydat@demo.local')
         def verify_form(modal):
+            """Weryfikuje układ przycisków decyzji komisji oraz automatyczne czyszczenie pola kwoty wpłaty."""
             buttons = [w for w in modal.findChildren(QPushButton) if w.text() in (
                 'Zamknij','Do uzupełnienia','Odrzuć','Zatwierdź dokumenty i opłatę')]
             assert len(buttons) == 4 and len({w.y() for w in buttons}) == 1
@@ -422,6 +437,7 @@ for role in ['kandydat', 'komisja', 'admin']:
             modal.scroll.ensureWidgetVisible(amount, 10, 70)
         modal_capture('commission-application',lambda:window.application_dialog(candidate),verify_form)
         def choose_ranking_row(modal):
+            """Potwierdza obecność tabeli rankingu z delegatem wierszy i zaznacza przykładowy wiersz."""
             ranking = modal.findChild(QTableWidget)
             assert ranking.rowCount() > 10 and isinstance(ranking.itemDelegate(), RowDelegate)
             ranking.setCurrentCell(2, 1)
@@ -430,9 +446,11 @@ for role in ['kandydat', 'komisja', 'admin']:
                       choose_ranking_row)
         architecture = next(a for a in window.data['applications'] if a['name']=='Architektura' and a['status']=='submitted')
         def check_evidence(modal):
+            """Zaznacza pola potwierdzenia weryfikacji dokumentów w oknie akcji masowej komisji."""
             for item in modal.findChildren(QCheckBox):
                 item.setChecked(True)
         def batch_ready(modal):
+            """Sprawdza odblokowanie przycisku zatwierdzenia zbiorczego dla obu zaznaczonych zgłoszeń."""
             confirm = next(w for w in modal.findChildren(QPushButton) if w.text()=='Zatwierdź gotowe')
             assert confirm.isEnabled()
             assert modal.findChild(QTableWidget).rowCount() == 2
@@ -461,6 +479,7 @@ for role in ['kandydat', 'komisja', 'admin']:
         window.mode_filter.setCurrentIndex(window.mode_filter.findData('N'))
         assert window.visible_offers and all(o['mode']=='N' for o in window.visible_offers)
         def select_mode(modal):
+            """Przełącza tryb studiów na niestacjonarny w oknie oferty i sprawdza wyświetlenie czesnego."""
             chooser = next(w for w in modal.findChildren(QComboBox) if w.accessibleName() == 'Tryb studiów')
             assert chooser.count() == 2
             chooser.setCurrentText('Niestacjonarne')

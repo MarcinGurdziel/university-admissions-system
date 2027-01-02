@@ -1,9 +1,10 @@
-"""Walidowane nadpisania treści redakcyjnych (CMS) oraz mediów przechowywane poza PostgreSQL.
+"""Panel redakcyjny (CMS): przechowywanie i walidacja treści informacyjnych oraz grafik spoza bazy SQL.
 
-Pozwala administratorom edytować pozapunktowe strony przewodnika, wykładowców, opisy kierunków,
-slajdy pulpitu, linki i własne grafiki bez naruszania schematu PostgreSQL ani modelu 6NF (N02/N10).
-Nadpisania zapisywane są w ``DATA_DIR / 'editorial.json'`` oraz ``DATA_DIR / 'editorial_media/'``,
-a oba obszary trafiają do kopii zapasowych ZIP z weryfikacją SHA-256.
+Ten plik pozwala administratorom edytować pozapunktowe sekcje portalu (Odkryj PK, Życie na PK,
+Poznaj Kraków, wykładowcy, opisy kierunków, slajdy na pulpicie i linki uczelniane) oraz wgrywać
+własne zdjęcia. Zmiany są zapisywane atomowo w plikach `editorial.json` i `editorial_media/`
+wewnątrz `DATA_DIR` (dzięki czemu trafiają też do kopii zapasowych ZIP), a w razie braku nadpisań
+automatycznie używane są domyślne treści z `admissions/content.py`.
 """
 from copy import deepcopy
 from io import BytesIO
@@ -37,10 +38,12 @@ BUILTIN_ASSET_CATALOG = content.BUILTIN_ASSET_CATALOG
 
 
 def editorial_path():
+    """Zwraca ścieżkę do pliku JSON przechowującego nadpisania treści redakcyjnych."""
     return Path(settings.DATA_DIR) / 'editorial.json'
 
 
 def media_dir():
+    """Zwraca katalog na dysku, w którym zapisywane są oczyszczone zdjęcia wgrane przez CMS."""
     return Path(settings.DATA_DIR) / 'editorial_media'
 
 
@@ -57,10 +60,12 @@ def media_path(filename):
 
 
 def builtin_assets():
+    """Zwraca listę wbudowanych grafik PK i Krakowa dostępnych do wyboru w edytorze redakcyjnym."""
     return content.builtin_asset_items()
 
 
 def image_url(ref, default=''):
+    """Zamienia wewnętrzną referencję grafiki (`media/...` lub ścieżkę w `assets/`) na publiczny adres URL."""
     val = str(ref or '').strip() or str(default or '').strip()
     if not val:
         return ''
@@ -126,6 +131,7 @@ def save_uploaded_media(uploaded, kind='photo'):
     except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
         raise ValidationError('Nie udało się odczytać pliku graficznego. Wybierz poprawny obraz JPG, PNG lub WebP.') from None
 
+    # Ponowne zapisanie obrazu usuwa metadane EXIF/GPS i skaluje zdjęcie do bezpiecznego rozmiaru pod dany typ slajdu.
     has_alpha = 'A' in img.getbands() or (img.mode == 'P' and 'transparency' in img.info)
     if kind == 'avatar':
         img = ImageOps.fit(img, (512, 512), method=Image.Resampling.LANCZOS)
@@ -148,6 +154,7 @@ def save_uploaded_media(uploaded, kind='photo'):
     folder.mkdir(parents=True, exist_ok=True)
     filename = f'{uuid4().hex[:16]}.{ext}'
     target = folder / filename
+    # Zapis przez plik tymczasowy i `replace()` gwarantuje, że na dysku nigdy nie pojawi się uszkodzony plik w połowie zapisu.
     with NamedTemporaryFile(dir=folder, suffix='.tmp', delete=False) as stream:
         pending = Path(stream.name)
         stream.write(out.getvalue())
@@ -260,34 +267,42 @@ def _clean_hero(hero_in, defaults, *, label='Baner'):
 
 
 def default_discover():
+    """Zwraca domyślną treść sekcji „Odkryj PK” przed zastosowaniem zmian z CMS."""
     return content.default_editorial_data()['discover']
 
 
 def default_campus():
+    """Zwraca domyślną treść sekcji „Życie na PK” przed zastosowaniem zmian z CMS."""
     return content.default_editorial_data()['campus']
 
 
 def default_krakow():
+    """Zwraca domyślną treść przewodnika „Poznaj Kraków” przed zastosowaniem zmian z CMS."""
     return content.default_editorial_data()['krakow']
 
 
 def default_slides():
+    """Zwraca domyślną listę slajdów karuzeli wyświetlanej na Pulpicie."""
     return content.default_editorial_data()['slides']
 
 
 def default_links():
+    """Zwraca domyślny słownik oficjalnych linków uczelnianych i planów zajęć wydziałów."""
     return content.default_editorial_data()['links']
 
 
 def default_programme_stories():
+    """Zwraca domyślne opisy redakcyjne („O kierunku”) dla poszczególnych kierunków studiów."""
     return content.default_editorial_data()['programme_stories']
 
 
 def default_lecturers():
+    """Zwraca domyślny katalog sylwetek wykładowców przed zastosowaniem zmian z CMS."""
     return content.default_editorial_data()['lecturers']
 
 
 def get_discover():
+    """Zwraca aktualną zawartość sekcji „Odkryj PK” (domyślną połączoną z nadpisaniami administratora)."""
     base = default_discover()
     saved = _load_raw().get('discover')
     if isinstance(saved, dict):
@@ -302,6 +317,7 @@ def get_discover():
 
 
 def get_campus():
+    """Zwraca aktualną zawartość sekcji „Życie na PK” wraz z adresem URL grafiki banera."""
     base = default_campus()
     saved = _load_raw().get('campus')
     if isinstance(saved, dict):
@@ -316,6 +332,7 @@ def get_campus():
 
 
 def get_krakow():
+    """Zwraca aktualną zawartość przewodnika „Poznaj Kraków” wraz ze zdjęciami i licencjami miejsc."""
     base = default_krakow()
     credits = content.krakow_credits()
     saved = _load_raw().get('krakow')
@@ -363,6 +380,7 @@ def get_krakow():
 
 
 def get_slides():
+    """Zwraca aktualną listę slajdów karuzeli na Pulpicie (z CMS lub domyślną)."""
     saved = _load_raw().get('slides')
     if isinstance(saved, list) and saved:
         items = []
@@ -385,6 +403,7 @@ def get_slides():
 
 
 def get_links():
+    """Zwraca aktualny zestaw linków uczelnianych (akademiki, plany zajęć, media PK)."""
     base = default_links()
     saved = _load_raw().get('links')
     if isinstance(saved, dict):
@@ -401,6 +420,7 @@ def get_links():
 
 
 def get_programme_stories():
+    """Zwraca mapę aktualnych opisów redakcyjnych i zdjęć nagłówkowych dla kierunków studiów."""
     base = default_programme_stories()
     saved = _load_raw().get('programme_stories')
     if isinstance(saved, dict):
@@ -417,6 +437,7 @@ def get_programme_stories():
 
 
 def get_lecturers():
+    """Zwraca aktualny katalog wykładowców wraz z ewentualnymi zdjęciami wgranymi w CMS."""
     base = default_lecturers()
     saved = _load_raw().get('lecturers')
     if isinstance(saved, dict):
@@ -435,6 +456,7 @@ def get_lecturers():
 
 
 def all_editorial():
+    """Zwraca kompletny pakiet wszystkich sekcji redakcyjnych i katalog wbudowanych grafik dla API/portalu."""
     return {
         'discover': get_discover(),
         'campus': get_campus(),
@@ -448,6 +470,7 @@ def all_editorial():
 
 
 def save_discover(payload):
+    """Waliduje i zapisuje zmiany sekcji „Odkryj PK” (baner, linki i kafelki) w pliku CMS."""
     if not isinstance(payload, dict):
         raise ValidationError('Niepoprawne dane sekcji „Odkryj PK”.')
     current = get_discover()
@@ -469,6 +492,7 @@ def save_discover(payload):
 
 
 def save_campus(payload):
+    """Waliduje i zapisuje zmiany sekcji „Życie na PK” (baner, linki kampusowe i kafelki)."""
     if not isinstance(payload, dict):
         raise ValidationError('Niepoprawne dane sekcji „Życie na PK”.')
     current = get_campus()
@@ -488,6 +512,7 @@ def save_campus(payload):
 
 
 def save_krakow(payload):
+    """Waliduje i zapisuje zmiany przewodnika „Poznaj Kraków” (baner, linki oraz sekcje z miejscami)."""
     if not isinstance(payload, dict):
         raise ValidationError('Niepoprawne dane sekcji „Poznaj Kraków”.')
     current = get_krakow()
@@ -549,6 +574,7 @@ def save_krakow(payload):
 
 
 def save_slides(payload):
+    """Waliduje i zapisuje od 1 do 10 slajdów karuzeli wyświetlanej na stronie głównej."""
     items_in = payload.get('slides') if isinstance(payload, dict) else payload
     if not isinstance(items_in, list) or not 1 <= len(items_in) <= 10:
         raise ValidationError('Karuzela na Pulpicie wymaga od 1 do 10 slajdów.')
@@ -569,6 +595,7 @@ def save_slides(payload):
 
 
 def save_links(payload):
+    """Waliduje (wymagając protokołu HTTPS) i zapisuje linki uczelniane oraz plany zajęć wydziałów."""
     if not isinstance(payload, dict):
         raise ValidationError('Niepoprawne dane linków uczelnianych.')
     defaults = default_links()
@@ -603,6 +630,7 @@ def save_links(payload):
 
 
 def save_programme_story(program_name, lead, project, career, *, image=None):
+    """Zapisuje lub czyści opis redakcyjny oraz opcjonalne zdjęcie nagłówkowe wskazanego kierunku."""
     name = _req_text(program_name, 'Nazwa kierunku', 200)
     lead_c = ' '.join(str(lead or '').split())
     proj_c = ' '.join(str(project or '').split())

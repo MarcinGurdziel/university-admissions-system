@@ -1,4 +1,10 @@
-"""Konfiguracja Django dla wdrożenia desktopowego i portalu webowego. Klient nigdy nie otrzymuje poświadczeń bazy danych."""
+"""Główny plik konfiguracji Django dla systemu Rekrutacja PK (wersja desktopowa, webowa i Docker).
+
+Definiuje połączenie z bazą PostgreSQL, listę zainstalowanych aplikacji (`admissions`, `web`),
+warstwy bezpieczeństwa (middleware, CSRF, dozwolone hosty), obsługę plików statycznych,
+wysyłkę poczty SMTP, limity zapytań REST API oraz wymagania dotyczące siły haseł.
+Używany przez `manage.py`, `server/wsgi.py`, `start.py` oraz kontener `pk-admissions-core`.
+"""
 from importlib.util import find_spec
 import os
 from pathlib import Path
@@ -14,6 +20,7 @@ PK_TENANT_ID = os.environ.get('PK_TENANT_ID', 'pk').strip() or 'pk'
 PK_KAFKA_BOOTSTRAP = os.environ.get('PK_KAFKA_BOOTSTRAP', '').strip()
 PK_EVENT_HTTP_BRIDGE = os.environ.get('PK_EVENT_HTTP_BRIDGE', '').strip()
 
+# Klucz kryptograficzny Django: w trybie chmurowym (PK_CLOUD=1) musi zostać jawnie dostarczony ze środowiska.
 SECRET_KEY = os.environ.get('PK_SECRET_KEY', '').strip()
 if not SECRET_KEY:
     if PK_CLOUD:
@@ -82,6 +89,7 @@ MIDDLEWARE = [
     'django.middleware.csrf.CsrfViewMiddleware',
 ]
 
+# Konfiguracja szablonów HTML oraz serwowania plików statycznych (CSS/JS) przez WhiteNoise w trybie kontenerowym.
 ROOT_URLCONF = 'server.urls'
 TEMPLATES = [{
     'BACKEND': 'django.template.backends.django.DjangoTemplates',
@@ -97,6 +105,16 @@ TEMPLATES = [{
 }]
 STATIC_URL = '/static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
+STORAGES = {
+    'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
+    'staticfiles': {
+        'BACKEND': (
+            'whitenoise.storage.CompressedStaticFilesStorage'
+            if find_spec('whitenoise')
+            else 'django.contrib.staticfiles.storage.StaticFilesStorage'
+        ),
+    },
+}
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 AUTH_USER_MODEL = 'admissions.User'
@@ -172,6 +190,7 @@ AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator'},
     {'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator'},
 ]
+# Rejestrowanie ostrzeżeń i błędów bezpieczeństwa na standardowe wyjście błędów (stderr) dla kontenerów i logów.
 LOGGING = {
     'version': 1,
     'disable_existing_loggers': False,

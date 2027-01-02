@@ -1,4 +1,10 @@
-"""Widoki publiczne, dla gości, uwierzytelniania (logowanie, rejestracja, odzyskiwanie) oraz bezpieczeństwa (2FA/TOTP)."""
+"""Widoki publiczne, informacyjne, logowanie, rejestracja i ustawienia konta w portalu webowym.
+
+Udostępnia gościom i kandydatom katalog kierunków, progi punktowe, harmonogram tur,
+prezentację uczelni, wykładowców i Krakowa. Odpowiada też za logowanie (w tym szybkie konta
+demo), rejestrację kandydata, odzyskiwanie dostępu, zmianę motywu oraz panel bezpieczeństwa
+(zmiana hasła i weryfikacja dwuetapowa TOTP).
+"""
 import secrets
 import time
 from urllib.parse import urlsplit
@@ -52,6 +58,7 @@ def _safe_next_for_role(request, role, default):
 
 @web_view()
 def home(request):
+    """Przekierowuje ze strony głównej na pulpit odpowiedni dla roli użytkownika lub na stronę „Odkryj PK”."""
     if request.web_user:
         if request.web_user.role == 'commission':
             return redirect('/komisja/pulpit')
@@ -61,6 +68,7 @@ def home(request):
 
 @web_view()
 def switch_edition(request):
+    """Zapisuje w ciasteczku wybraną edycję (rok/kampanię) rekrutacji i wraca na poprzednią stronę."""
     next_url = _safe_next(request, '/')
     if request.method != 'POST':
         return redirect(next_url)
@@ -91,6 +99,7 @@ def login_view(request):
         if login_rate_limited(request, scope='login', account=email_val):
             error = 'Zbyt wiele prób logowania. Poczekaj minutę i spróbuj ponownie.'
         elif demo_choice:
+            # Szybkie logowanie jednym kliknięciem działa wyłącznie w trybie demonstracyjnym i tylko dla kont spoza roli admin.
             allowed_demo = {addr for addr, _ in demo_list}
             if not (campaign and campaign.demo_clock is not None and demo_choice in allowed_demo):
                 error = 'Wybrane konto przykładowe nie jest dostępne w tej edycji.'
@@ -120,6 +129,7 @@ def login_view(request):
             if not user:
                 error = 'Niepoprawny adres e-mail lub hasło.'
             elif user.role == 'admin':
+                # Administratorzy zarządzają systemem wyłącznie z poziomu aplikacji desktopowej.
                 error = (
                     'Konta administratorów obsługiwane są wyłącznie w aplikacji desktopowej Rekrutacja PK. '
                     'Portal webowy przeznaczony jest dla kandydatów, gości oraz komisji rekrutacyjnej.'
@@ -211,6 +221,7 @@ def recover_view(request):
             try:
                 with transaction.atomic():
                     user = User.objects.select_for_update().filter(email=email_val, is_active=True).first()
+                    # Zawsze weryfikujemy skrót hasła (nawet dla nieistniejącego adresu), aby nie zdradzać obecności konta czasem odpowiedzi.
                     hashed = user.recovery_hash if user and user.recovery_hash else make_password(secrets.token_hex(16))
                     if not check_password(code, hashed) or not user:
                         raise DjangoValidationError('Adres e-mail lub kod odzyskiwania jest niepoprawny.')
@@ -252,6 +263,7 @@ def logout_view(request):
 @web_view(roles=('candidate', 'commission'))
 @require_POST
 def theme_view(request):
+    """Zapisuje wybrany motyw kolorystyczny (jasny/ciemny) na koncie użytkownika (JSON dla JS lub przekierowanie bez JS)."""
     next_page = safe_redirect_target(request, request.POST.get('next'), '/bezpieczenstwo')
     wants_json = request.headers.get('Accept') == 'application/json'
     try:
@@ -267,7 +279,7 @@ def theme_view(request):
 
 @web_view(roles=('candidate', 'commission'))
 def security_view(request):
-    """Konfiguracja, aktywacja i wyłączanie weryfikacji dwuetapowej (TOTP) z generowaniem kodu QR SVG."""
+    """Obsługuje ustawienia bezpieczeństwa konta: zmianę hasła (change_password) oraz konfigurację, aktywację i wyłączanie 2FA (TOTP) z kodem QR SVG."""
     user = request.web_user
     error = ''
     pending_secret = ''
@@ -344,6 +356,7 @@ def security_view(request):
 
 @web_view()
 def discover_view(request):
+    """Wyświetla stronę startową „Odkryj PK” z materiałami redakcyjnymi i linkami do informatora oraz sylabusów."""
     disc = editorial.get_discover()
     links = disc['links']
     cards = [(c['title'], c['description'], c['action'], c['url']) for c in disc['cards']]
@@ -390,6 +403,7 @@ def catalog_view(request):
 
 @web_view()
 def offer_detail_view(request, offer_id):
+    """Prezentuje kartę wybranej oferty kierunku (zasady punktacji, opłaty, pokrewne kierunki i przycisk aplikowania)."""
     obj = Offer.objects.filter(pk=offer_id).select_related('campaign', 'program').first()
     if not obj:
         return render(request, 'web/error.html', {'title': 'Nie znaleziono kierunku', 'message': 'Wskazana oferta nie istnieje.'}, status=404)
@@ -417,6 +431,7 @@ def offer_detail_view(request, offer_id):
 
 @web_view()
 def campus_view(request):
+    """Wyświetla stronę „Życie na PK” prezentującą kampus, organizacje studenckie oraz inicjatywy uczelniane."""
     camp = editorial.get_campus()
     cards = [(c['title'], c['description'], c['action'], c['url']) for c in camp['cards']]
     return render(request, 'web/campus.html', {
@@ -430,6 +445,7 @@ def campus_view(request):
 
 @web_view()
 def lecturers_view(request):
+    """Wyświetla interaktywną przeglądarkę wykładowców PK pogrupowanych według wydziałów i obszarów badawczych."""
     from .templatetags.pk_icons import faculty_marks_svg_map
     data = lecturers_catalog()
     return render(request, 'web/lecturers.html', {
@@ -441,6 +457,7 @@ def lecturers_view(request):
 
 @web_view()
 def krakow_view(request):
+    """Wyświetla przewodnik „Poznaj Kraków” z ilustrowanymi sekcjami miejsc oraz przypisami licencyjnymi zdjęć."""
     krk = editorial.get_krakow()
     sections = []
     for sec in krk['sections']:

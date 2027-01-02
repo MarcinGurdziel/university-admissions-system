@@ -1,9 +1,13 @@
 #!/bin/sh
+# Skrypt startowy kontenera pk-admissions-core (głównego serwisu rekrutacji Django).
+# Przygotowuje bazę danych przed przyjęciem ruchu użytkowników, a następnie uruchamia serwer Gunicorn.
 set -eu
 
+# Krok 1: ustalenie adresu bazy używanego do migracji (preferowany adres właściciela schematu).
 MIGRATE_DB_URL="${DATABASE_MIGRATION_URL:-${DATABASE_URL:-}}"
 export MIGRATE_DB_URL
 
+# Krok 2: aktywne oczekiwanie na gotowość serwera PostgreSQL (maksymalnie 30 sekund).
 if [ -n "${MIGRATE_DB_URL}" ]; then
     echo "[pk-admissions-core] Waiting for PostgreSQL readiness..."
     python -c "
@@ -22,6 +26,7 @@ for attempt in range(30):
 "
 fi
 
+# Krok 3: nałożenie migracji schematu, opcjonalne wgranie danych pokazowych oraz konfiguracja roli aplikacyjnej.
 echo "[pk-admissions-core] Applying migrations..."
 if [ -n "${DATABASE_MIGRATION_URL:-}" ]; then
     DATABASE_URL="${DATABASE_MIGRATION_URL}" python manage.py migrate --noinput
@@ -41,6 +46,10 @@ else
     fi
 fi
 
+# Krok 4: usunięcie poświadczeń właściciela schematu (pk_owner) przed uruchomieniem Gunicorn jako pk_app (ADR-05).
+unset DATABASE_MIGRATION_URL MIGRATE_DB_URL
+
+# Krok 5: start produkcyjnego serwera WSGI Gunicorn obsługującego ruch HTTP serwisu rekrutacji.
 echo "[pk-admissions-core] Starting Gunicorn on port ${PORT:-8000}..."
 exec gunicorn server.wsgi:application \
     --bind "0.0.0.0:${PORT:-8000}" \

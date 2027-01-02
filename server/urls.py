@@ -1,4 +1,10 @@
-"""Główny routing URL serwera: punkty końcowe REST API, pliki statyczne oraz portal webowy."""
+"""Główna mapa adresów URL (routing) serwera Django w systemie Rekrutacja PK.
+
+Łączy wszystkie punkty końcowe REST API (`/api/*` z modułu `admissions.api`), bezpieczne
+udostępnianie zasobów graficznych i plików statycznych (`/assets/*`, `/static/*`) z obsługą
+kompresji gzip oraz wszystkie widoki portalu webowego (`web.urls`). Wskazywany przez
+`ROOT_URLCONF` w `server/settings.py`.
+"""
 from functools import lru_cache
 import gzip
 from io import BytesIO
@@ -37,6 +43,7 @@ def _accepts_gzip(request):
 
 def _serve_from(request, root, relpath):
     """Bezpiecznie serwuje plik statyczny z katalogu bazowego (ochrona przed path traversal i piaskownica CSP dla SVG)."""
+    # Weryfikacja ścieżki: blokada wychodzenia poza dozwolony katalog (path traversal) i nieznanych rozszerzeń.
     base = Path(root).resolve()
     target = (base / relpath).resolve()
     suffix = target.suffix.lower()
@@ -49,6 +56,7 @@ def _serve_from(request, root, relpath):
     if not S_ISREG(stat.st_mode):
         raise Http404
 
+    # Obsługa zapytań warunkowych (ETag / 304 Not Modified) oraz izolacja CSP dla plików SVG.
     etag = f'W/"{stat.st_mtime_ns:x}-{stat.st_size:x}"'
     compressible = suffix in _COMPRESSIBLE_ASSET_EXTS and stat.st_size >= 200
     headers = {'ETag': etag, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'public, max-age=3600'}
@@ -76,13 +84,16 @@ def _serve_from(request, root, relpath):
 
 
 def serve_asset(request, relpath):
+    """Udostępnia publiczny zasób graficzny lub dokument z katalogu `assets/`."""
     return _serve_from(request, ROOT / 'assets', relpath)
 
 
 def serve_web_static(request, relpath):
+    """Udostępnia plik statyczny portalu webowego (CSS, JS, ikony) z katalogu `web/static/`."""
     return _serve_from(request, ROOT / 'web' / 'static', relpath)
 
 
+# Zestawienie tras serwera: REST API rekrutacji, pliki statyczne oraz podpięty portal webowy.
 urlpatterns = [
     path('api/health', api.health), path('api/login', api.login),
     path('api/register', api.register), path('api/recover', api.recover),

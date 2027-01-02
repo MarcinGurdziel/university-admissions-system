@@ -1,6 +1,10 @@
-/* Wektorowe mapy offline (Canvas 2D) Osiedla Studenckiego w Czyżynach oraz zasięgu zamieszkania (Kraków / Polska).
- * Korzysta wyłącznie z lokalnych plików JSON w /assets/maps/ bez zewnętrznych zapytań o kafelki mapowe.
- */
+/* ==========================================================================
+ * Rekrutacja PK — wektorowe mapy offline (Canvas 2D) dla zakładki Akademiki
+ * Renderuje w przeglądarce interaktywny plan Osiedla Studenckiego w Czyżynach
+ * oraz mapę zasięgu odległości od kampusu przy ul. Warszawskiej (Kraków / Polska).
+ * Korzysta wyłącznie z lokalnych plików JSON w /assets/maps/, dzięki czemu działa
+ * bez zewnętrznych serwerów kafelków mapowych i bez przekazywania danych poza uczelnię.
+ * ========================================================================== */
 (function () {
   const ESTATE_CENTER = [50.08565, 19.99696];
   const EARTH_RADIUS_KM = 6371.0088;
@@ -25,8 +29,9 @@
     ['Warszawa', 52.2297, 21.0122], ['Wrocław', 51.1079, 17.0385], ['Łódź', 51.7592, 19.4560]
   ];
 
-  // Pamięć podręczna lokalnych warstw GeoJSON/JSON oraz konfiguracja płótna Canvas dla ekranów HiDPI
+  // Pamięć podręczna lokalnych warstw mapy (GeoJSON/JSON) ładowanych jednorazowo na sesję strony
   const cache = {};
+  // Pobiera i buforuje plik JSON z geometrią wybranej warstwy mapy z katalogu /assets/maps/
   function loadMap(file) {
     if (!cache[file]) {
       cache[file] = fetch('/assets/maps/' + file)
@@ -42,6 +47,7 @@
     return cache[file];
   }
 
+  // Dopasowuje rozdzielczość płótna Canvas do gęstości pikseli ekranu (HiDPI / Retina), aby linie i napisy były ostre
   function setupHiDPI(canvas) {
     const rect = canvas.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
@@ -56,6 +62,7 @@
     return { ctx, w, h };
   }
 
+  // Rysuje w lewym dolnym rogu podziałkę liniową odpowiadającą aktualnej skali mapy (w metrach lub kilometrach)
   function drawScaleBar(ctx, w, h, scale, km) {
     const px = km * scale;
     const x = 14, y = h - 18;
@@ -75,6 +82,7 @@
     ctx.fillText(text, x, y - 6);
   }
 
+  // Sprawdza metodą przecięć promienia (ray-casting), czy punkt leży wewnątrz wielokąta (np. obrysu budynku akademika)
   function pointInPolygon(x, y, pts) {
     let inside = false;
     for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
@@ -86,12 +94,13 @@
     return inside;
   }
 
-  // Interaktywna mapa Osiedla Studenckiego w Czyżynach z podświetlaniem wybranego domu studenckiego
+  // Inicjalizuje interaktywną mapę Osiedla Studenckiego w Czyżynach; pozwala klikać akademiki i zwraca uchwyt highlight()
   window.initCzyzynyMap = async function (canvas, dorms, initialCode, onSelect) {
     const features = await loadMap('czyzyny-osm.json');
     let active = initialCode || '';
     let markers = [];
 
+    // Przerysowuje warstwy osiedla (zieleń, budynki, ulice), etykiety akademików, różę wiatrów i skalę
     function draw() {
       const { ctx, w, h } = setupHiDPI(canvas);
       ctx.fillStyle = '#F1EFE7';
@@ -246,11 +255,12 @@
     };
   };
 
-  // Mapa przeglądowa (projekcja azymutalna równoodległościowa) prezentująca promień odległości od kampusu PK
+  // Inicjalizuje mapę przeglądową (projekcja azymutalna równoodległościowa) pokazującą okrąg progu odległości od kampusu PK
   window.initOverviewMap = function (canvas, campus, radiusKm) {
     const radius = radiusKm !== null && radiusKm !== undefined ? Number(radiusKm) : null;
     let revision = 0;
 
+    // Dobiera szczegółowość warstw (Kraków / region / Polska) do wyliczonej skali i rysuje mapę z okręgiem odległości
     async function draw() {
       const current = ++revision;
       const { ctx, w, h } = setupHiDPI(canvas);
@@ -260,6 +270,7 @@
         scale < 28 ? loadMap('region-natural-earth.json') : [],
         scale < 9 ? loadMap('granice-natural-earth.json') : []
       ]);
+      // Jeśli w trakcie wczytywania pojawiło się nowsze przerysowanie (np. zmiana rozmiaru okna), porzucamy starszy wynik
       if (current !== revision) return;
       const lat0 = campus[0] * Math.PI / 180;
       const lon0 = campus[1] * Math.PI / 180;

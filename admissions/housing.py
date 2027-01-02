@@ -1,4 +1,10 @@
-"""Obsługa wniosków o akademik: odległość decyduje o przyznaniu miejsca, a indeks wyniku o wyborze DS."""
+"""Obsługa wniosków o miejsce w domu studenckim oraz automatyczny przydział akademików na koniec naboru.
+
+Plik umożliwia kandydatom studiów I i II stopnia złożenie, zmianę lub wycofanie wniosku o akademik,
+a podczas zamykania edycji (wywoływanego z `admissions/services.py`) rozdziela dostępne miejsca
+w dwóch etapach: o przyznaniu miejsca decyduje największa odległość domu od kampusu, a wśród
+zakwaterowanych wyższy wynik rekrutacyjny daje pierwszeństwo wyboru preferowanego akademika.
+"""
 from collections import Counter
 from decimal import Decimal
 
@@ -64,11 +70,13 @@ def change_request(user, campaign_id, preferred=None, withdraw=False):
 
 
 def dorm_data(dorm):
+    """Zamienia obiekt domu studenckiego na słownik danych wysyłany do API i widoków portalu."""
     return {'code': dorm.code, 'name': dorm.name, 'address': dorm.address, 'description': dorm.description, 'seats': dorm.seats,
             'latitude': float(dorm.latitude), 'longitude': float(dorm.longitude)}
 
 
 def housing_workspace(user, campaign, residence=None):
+    """Przygotowuje zestawienie sekcji akademików dla kandydata (jego wniosek) lub komisji (statystyki przydziału)."""
     dorms = list(Dormitory.objects.all())
     query = campaign.housing_requests
     result = {'dorms': [dorm_data(d) for d in dorms], 'capacity': sum(d.seats for d in dorms),
@@ -111,6 +119,7 @@ def allocate_dorms(campaign, actor):
     ranking = dict(RankingEntry.objects.filter(application_id__in=[app.id for app in enrollments])
                    .order_by('application_id','-publication__published_at','-pk').distinct('application_id')
                    .values_list('application_id','score'))
+    # Dla kandydata przyjętego na kilka kierunków wybieramy najwyższy znormalizowany wynik rekrutacyjny.
     best = {}
     for app in sorted(enrollments,key=lambda row:row.pk):
         score = admission_index(app, ranking.get(app.id))
@@ -123,6 +132,7 @@ def allocate_dorms(campaign, actor):
             eligible.append(row)
             row.status = 'reserve'
         else:
+            # Brak potwierdzonego miejsca na uruchomionym kierunku I lub II stopnia wyklucza z przydziału DS.
             row.status = 'ineligible'
     remaining = {d.code:d.seats for d in Dormitory.objects.all()}
     # Etap 1: o samym przyznaniu miejsca decyduje największa odległość od kampusu.

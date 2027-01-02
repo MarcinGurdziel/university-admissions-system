@@ -1,4 +1,10 @@
-"""Kontekstowe okna dialogowe CMS oraz kontrolki multimediów, tagów i harmonogramu dla panelu administratora."""
+"""Kontekstowe okna dialogowe CMS i kontrolki edycji treści w panelu administratora.
+
+Plik dostarcza gotowe formularze okienkowe, dzięki którym administrator może bez edycji kodu
+zmieniać opisy i czesne kierunków, sylwetki wykładowców, dane akademików, harmonogram tur (F04),
+banery, linki oraz zdjęcia na stronach portalu. Zmiany wysyłane są do API serwera i od razu
+widoczne zarówno w aplikacji desktopowej, jak i w portalu webowym dla kandydatów.
+"""
 from copy import deepcopy
 from datetime import datetime
 from html import escape
@@ -65,9 +71,11 @@ class UrlFieldRow(QWidget):
         self.open_btn.setEnabled(self.edit.text().strip().startswith('https://'))
 
     def text(self):
+        """Zwraca wpisany adres URL pozbawiony zbędnych spacji na końcach."""
         return self.edit.text().strip()
 
     def setText(self, val):
+        """Ustawia nowy tekst w polu adresu i przewija kursor na jego początek."""
         _set_line(self.edit, val)
 
 
@@ -87,11 +95,13 @@ class ImagePreviewBox(QWidget):
             self.setFixedSize(width, height)
 
     def set_pixmap(self, pixmap):
+        """Ustawia podgląd konkretnego zdjęcia i wyłącza tryb rysowania awatara wektorowego."""
         self.pixmap = pixmap
         self.avatar_variant = None
         self.update()
 
     def set_avatar(self, variant, accent=None):
+        """Przełącza podgląd na wybrany wariant ilustracyjnego awatara w kolorze wydziału."""
         self.pixmap = None
         self.avatar_variant = int(variant) % 18
         if accent:
@@ -99,6 +109,7 @@ class ImagePreviewBox(QWidget):
         self.update()
 
     def paintEvent(self, event):
+        """Rysuje zaokrągloną lub okrągłą ramkę podglądu wraz ze zdjęciem, awatarem albo komunikatem zastępczym."""
         p = QPainter(self)
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         area = QRectF(self.rect()).adjusted(1.5, 1.5, -1.5, -1.5)
@@ -248,9 +259,11 @@ class ImagePickerWidget(QWidget):
         self._refresh_preview()
 
     def value(self):
+        """Zwraca bieżącą ścieżkę wybranej grafiki (np. media/<hash>.jpg lub zasób wbudowany)."""
         return self.current_ref
 
     def set_value(self, ref):
+        """Aktualizuje wybraną grafikę, odświeża podgląd i powiadamia formularz sygnałem changed."""
         self.current_ref = str(ref or '')
         self._refresh_preview()
         self.changed.emit(self.current_ref)
@@ -304,6 +317,8 @@ class ImagePickerWidget(QWidget):
 
 
 class _AvatarTile(QPushButton):
+    """Pojedynczy klikalny kafelek wyboru wariantu ilustracji awatara w galerii."""
+
     def __init__(self, variant, accent, parent=None):
         super().__init__(parent)
         self.variant = variant
@@ -314,6 +329,7 @@ class _AvatarTile(QPushButton):
         self.setAccessibleName(f'Styl awatara {variant + 1}')
 
     def paintEvent(self, event):
+        """Rysuje okrągły awatar i zaznacza obramowaniem aktywnie wybrany wariant."""
         from .lecturers import avatar as draw_avatar
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -353,12 +369,14 @@ class AvatarGalleryWidget(QWidget):
         self.selected.emit(variant)
 
     def set_accent(self, accent):
+        """Zmienia kolor akcentu wszystkich awatarów w galerii po przełączeniu wydziału."""
         self.accent = accent
         for tile in self.tiles:
             tile.accent = accent
             tile.update()
 
     def value(self):
+        """Zwraca numer aktualnie wybranego stylu awatara (0–11)."""
         return self.current
 
 
@@ -431,6 +449,7 @@ class TagChipsWidget(QWidget):
             self._render()
 
     def values(self):
+        """Zwraca ostateczną listę tagów, dołączając ewentualny wpis z pola tekstowego przed zatwierdzeniem."""
         pending = ' '.join(self.input.text().split())
         out = list(self.tags)
         if pending and len(out) < self.max_items and pending.casefold() not in {t.casefold() for t in out}:
@@ -438,9 +457,7 @@ class TagChipsWidget(QWidget):
         return out
 
 
-# ---------------------------------------------------------------------------
 # Kontekstowe okna dialogowe CMS
-# ---------------------------------------------------------------------------
 
 def open_program_edit_dialog(host, program_id):
     """Otwiera edytor kierunku studiów: zdjęcie nagłówkowe, opis, sekcja „O kierunku” i czesne studiów płatnych."""
@@ -520,6 +537,7 @@ def open_program_edit_dialog(host, program_id):
         d.form.addWidget(label('Ten kierunek w bieżącej edycji obejmuje wyłącznie bezpłatne studia stacjonarne.', 11, MUTED, wrap=True))
 
     def save():
+        # Jeśli wybrano z powrotem domyślną grafikę wydziału, zapisujemy pustą wartość zamiast nadpisania.
         chosen_img = img_picker.value()
         if chosen_img == default_img and not custom_img:
             chosen_img = ''
@@ -730,6 +748,7 @@ def open_lecturer_edit_dialog(host, person=None, default_faculty='WIiM'):
 
 
 def open_radon_link_dialog(host):
+    """Otwiera okno edycji adresu HTTPS repozytorium RAD-on / POL-on widocznego na stronie wykładowców."""
     lect = deepcopy(host.editorial_data()['lecturers'])
     d = dialog(host, 'Link do repozytorium RAD-on / POL-on',
                'Adres publicznego źródła dorobku wyświetlany w zakładce „Poznaj wykładowców”.', 620)
@@ -825,6 +844,7 @@ def open_schedule_edit_dialog(host):
     name_row.addWidget(name_inp, 1)
     d.form.addLayout(name_row)
 
+    # Kalendarze dat są odblokowane tylko w fazie planowania przed startem 1. tury (reguła F04).
     status_pill = chip(
         'Edycja zamknięta — tylko podgląd' if closed else (
             'Faza planowania — kalendarze tur są odblokowane' if can_sched else

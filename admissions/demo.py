@@ -1,4 +1,10 @@
-"""Fikcyjne, powtarzalne przypadki demonstracyjne. Nigdy nie rozstrzyga automatycznie kont spoza trybu demo."""
+"""Scenariusze demonstracyjne i generator przykładowych danych rekrutacyjnych do prezentacji systemu.
+
+Plik tworzy realistyczne, ale w pełni fikcyjne dokumenty PDF, zdjęcia profilowe, konta kandydatów
+oraz zgłoszenia obejmujące pełen cykl naboru (weryfikacja, poprawki, odrzucenia, kwalifikacja,
+rezerwa i zamknięcie edycji). Jest wywoływany przez `seed_demo.py` oraz panel administratora
+i nigdy nie podejmuje automatycznych decyzji za prawdziwe konta spoza trybu demo.
+"""
 from datetime import timedelta
 import hashlib
 import io
@@ -15,6 +21,7 @@ from .profiles import demo_residence, distance_km
 
 
 def avatar_bytes():
+    """Generuje prosty, deterministyczny obrazek PNG używany jako demonstracyjne zdjęcie profilowe."""
     from PIL import Image, ImageDraw
     image = Image.new('RGB', (360, 460), '#E7F0F8')
     draw = ImageDraw.Draw(image)
@@ -28,6 +35,7 @@ def avatar_bytes():
 
 
 def prepare_samples():
+    """Tworzy na dysku zestaw przykładowych plików PDF i zdjęcia demo w katalogu `demo-dokumenty`."""
     from reportlab.pdfgen import canvas
 
     samples = settings.DATA_DIR / 'demo-dokumenty'
@@ -57,6 +65,7 @@ def prepare_samples():
 
 
 def sample_reference(samples, name):
+    """Kopiuje plik przykładowy do katalogu mediów pod nazwą z jego skrótu SHA-256 i zwraca metadane."""
     content = (samples / name).read_bytes()
     digest = hashlib.sha256(content).hexdigest()
     relative = Path('demo-fixtures') / f'{digest}{Path(name).suffix}'
@@ -192,6 +201,7 @@ def populate_campaign(campaign, actor):
 
 
 def prepare_demo_applications(actor, campaign):
+    """Automatycznie rozpatruje oczekujące zgłoszenia kont demonstracyjnych zgodnie z ich scenariuszem."""
     rows = Application.objects.filter(offer__campaign=campaign, candidate__is_demo=True,
                                       offer__state='open', round__end__gt=campaign.now(),
                                       status__in=['submitted','correction']).select_related('offer')
@@ -209,6 +219,7 @@ def prepare_demo_applications(actor, campaign):
 
 
 def retry_demo_candidates(actor, campaign):
+    """Przenosi kwalifikujących się fikcyjnych kandydatów z listy rezerwowej lub wygasłej do kolejnej tury."""
     now = campaign.now()
     for round_ in campaign.rounds.filter(start__lte=now, application_end__gt=now):
         earlier = (Application.objects.filter(offer__campaign=campaign, offer__degree=round_.degree,
@@ -247,6 +258,7 @@ def settle_current_stage(actor, campaign):
 
 
 def scenario_result(campaign):
+    """Buduje podsumowanie zakończonej edycji demonstracyjnej ze statusem przykładowej kandydatki Anny."""
     launched = campaign.offers.filter(state='launched').count()
     anna_apps = list(Application.objects.filter(offer__campaign=campaign, candidate__email='kandydat@demo.local')
                      .select_related('offer__program', 'offer__campaign').order_by('-submitted_at', 'pk'))

@@ -1,4 +1,10 @@
-"""Polecenie zarządzające Django idempotentnie zasilające bazę fikcyjną edycją demonstracyjną."""
+"""Polecenie zasilające pustą bazę danych kompletną, fikcyjną edycją demonstracyjną Rekrutacja PK.
+
+Komenda `manage.py seed_demo` tworzy wszystkie wydziały, kierunki, tury naboru, konta startowe
+(kandydata, komisji i administratora) oraz wywołuje generator przypadków demonstracyjnych z
+`admissions/demo.py`. Operacja jest idempotentna — jeśli w bazie istnieje już jakakolwiek edycja,
+nie nadpisuje istniejących danych.
+"""
 from datetime import datetime, timedelta, timezone as tz
 from django.core.management.base import BaseCommand
 from django.db import transaction
@@ -9,15 +15,18 @@ from admissions.tuition import demo_tuition
 
 
 class Command(BaseCommand):
+    """Komenda `manage.py seed_demo` inicjalizująca środowisko demonstracyjne przy pierwszym uruchomieniu."""
     help = 'Idempotently create a separate, fictitious demonstration campaign.'
 
     def add_arguments(self, parser):
+        """Definiuje wymagany parametr `--password` ustalający hasło dla kont demonstracyjnych."""
         parser.add_argument('--password', required=True)
 
     @transaction.atomic
     def handle(self, *args, **opts):
         """Tworzy strukturę wydziałów, kierunków, tur, kont demo oraz przykładowych zgłoszeń (jeśli baza jest pusta)."""
         prepare_samples()
+        # Jeśli istnieje już dowolna edycja rekrutacji, nie modyfikujemy działającej bazy danych.
         if Campaign.objects.exists():
             return
         start = datetime(2027, 6, 1, 8, tzinfo=tz.utc)

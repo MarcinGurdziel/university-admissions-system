@@ -1,4 +1,10 @@
-"""Powtarzalny, izolowany eksperyment wydajnościowy zapytań PostgreSQL (EXPLAIN ANALYZE)."""
+"""Powtarzalny, izolowany eksperyment wydajnościowy zapytań PostgreSQL (EXPLAIN ANALYZE).
+
+Plik służy w systemie Rekrutacja PK do obiektywnego pomiaru wpływu indeksu częściowego
+z klauzulą INCLUDE na szybkość odczytu kolejki zgłoszeń oraz koszt zapisu nowych rekordów.
+Łączy się z lokalną bazą PostgreSQL i zapisuje raporty (JSON oraz Markdown) w katalogu
+roboczym `portable.DATA`, nie modyfikując przy tym rzeczywistych danych kandydatów.
+"""
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -12,7 +18,11 @@ from portable import DATA
 
 
 def run(rows=100000, repeats=7):
-    """Porównuje wykonanie zapytania przed i po dodaniu indeksu częściowego INCLUDE oraz narzut zapisu."""
+    """Porównuje szybkość zapytania przed i po dodaniu indeksu częściowego INCLUDE oraz narzut zapisu.
+
+    Tworzy tymczasową tabelę o zadanej liczbie deterministycznych zgłoszeń, wykonuje pomiary
+    EXPLAIN ANALYZE i zwraca ścieżkę katalogu z zapisanymi dowodami wydajnościowymi.
+    """
     params = dict(host='127.0.0.1', port=os.environ['PK_DB_PORT'], user=os.environ['PK_DB_USER'],
                   password=os.environ['PK_DB_PASSWORD'], dbname=os.environ['PK_DB_NAME'])
     out = DATA / 'benchmarks' / datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')
@@ -49,6 +59,7 @@ def run(rows=100000, repeats=7):
                                'execution_ms': times, 'planning_ms': [p['Planning Time'] for p in plans],
                                'plan': plans[len(plans)//2], 'result_rows': len(result), 'result_sha256': checksums[-1]}
             (out / f'{phase}-plans.json').write_text(json.dumps(plans, indent=2), encoding='utf-8')
+        # Kontrola zgodności wyników gwarantuje, że optymalizacja przyspiesza zapytanie bez zmiany danych.
         if checksums[0] != checksums[1]:
             raise AssertionError('Optimization changed query results.')
         evidence['speedup_median'] = evidence['before']['median_ms'] / max(evidence['after']['median_ms'], .0001)
@@ -66,6 +77,7 @@ def run(rows=100000, repeats=7):
                 timings.append(plan['Execution Time'])
             write_cost['indexed' if indexed else 'plain'] = {'median_ms': statistics.median(timings), 'runs_ms': timings}
         evidence['insert_10000'] = write_cost
+    # Zapis surowych metadanych JSON oraz czytelnego podsumowania Markdown dla dokumentacji projektu.
     (out / 'summary.json').write_text(json.dumps(evidence, indent=2, ensure_ascii=False), encoding='utf-8')
     summary = (f"# Pomiar PostgreSQL — {evidence['date_utc']}\n\n"
         f"Relacja tymczasowa: {rows:,} deterministycznych rekordów, {repeats} powtórzeń, rozgrzana pamięć podręczna.\n\n"

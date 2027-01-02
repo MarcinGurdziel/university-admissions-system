@@ -1,8 +1,9 @@
-"""pk-web-client — niezależny mikroserwis klienta webowego (bez dostępu do bazy danych).
+"""Portal webowy (`pk-web-client`) — niezależny mikroserwis renderujący strony HTML dla użytkowników.
 
-Komunikuje się wyłącznie z pk-api-gateway przez HTTP/JSON (/api/* oraz /events/*).
-Nie importuje Django ORM ani modeli domeny i nigdy nie otrzymuje poświadczeń bazy danych.
-Renderuje responsywne strony HTML w identyfikacji PK dla gości, kandydatów i komisji.
+Odpowiada za wyświetlanie publicznych stron uczelni (Odkryj PK, katalog kierunków, progi,
+wykładowcy, życie na PK, Kraków), ekranu logowania oraz pulpitu kandydata w przeglądarce.
+Nie posiada żadnego dostępu do bazy danych — wszystkie dane pobiera wyłącznie przez bramę
+`pk-api-gateway` w formacie JSON, co izoluje warstwę prezentacji od danych rekrutacyjnych.
 """
 from datetime import datetime
 from html import escape
@@ -123,10 +124,13 @@ class WebClientApp:
         if req_id:
             headers['X-Request-ID'] = req_id
         url = self.gateway_url + path
-        resp = self.session.request(
-            method=method, url=url, headers=headers, json=payload, params=params,
-            timeout=self.timeout, allow_redirects=False,
-        )
+        try:
+            resp = self.session.request(
+                method=method, url=url, headers=headers, json=payload, params=params,
+                timeout=self.timeout, allow_redirects=False,
+            )
+        except requests.RequestException:
+            return 503, {'detail': 'Usługa rekrutacyjna jest chwilowo niedostępna.'}
         try:
             data = resp.json()
         except ValueError:
@@ -152,6 +156,7 @@ class WebClientApp:
     def _html(self, start_response, title, body_html, *, active='', user=None, csrf='', status_code=200, extra_headers=None, clock_label=''):
         role = (user or {}).get('role', '')
         theme = 'dark' if (user or {}).get('theme') == 'dark' else 'light'
+        # Zestawienie odpowiedniego menu bocznego w zależności od roli użytkownika (komisja, kandydat, gość).
         if role == 'commission':
             primary_nav = [
                 ('commission_dash', '/komisja/pulpit', 'Pulpit komisji'),
@@ -205,7 +210,7 @@ class WebClientApp:
             top_auth = (
                 f'<a class="btn btn-secondary btn-sm" href="/bezpieczenstwo" aria-label="Ustawienia konta">'
                 f'<span class="client-account-name">{uname} · {role_lbl}</span><span class="client-account-short">Konto</span></a>'
-                f'<form method="post" action="/wyloguj" style="display:inline;margin:0;">'
+                f'<form method="post" action="/client/wyloguj" style="display:inline;margin:0;">'
                 f'<input type="hidden" name="csrf" value="{_esc(csrf)}">'
                 f'<button type="submit" class="btn btn-secondary btn-sm">Wyloguj</button></form>'
             )
@@ -328,10 +333,12 @@ class WebClientApp:
         token = cookies.get(TOKEN_COOKIE, '')
         csrf = cookies.get(CSRF_COOKIE, '')
         extra_hdrs = []
+        # Wygenerowanie ciasteczka CSRF przy pierwszej wizycie na potrzeby ochrony formularzy POST.
         if not csrf:
             csrf = secrets.token_urlsafe(24)
             extra_hdrs.append(self._cookie_header(CSRF_COOKIE, csrf, secure=self._is_secure(environ), httponly=False))
 
+        # Punkt kontrolny gotowości usługi dla bramy API i orkiestratora Docker.
         if path == '/client/health':
             payload = {
                 'ready': True,
@@ -373,6 +380,7 @@ class WebClientApp:
             )
             return self._html(start_response, 'Odkryj PK', body, active='discover', user=user, csrf=csrf, extra_headers=extra_hdrs)
 
+        # Katalog kierunków z filtrowaniem po nazwie, stopniu, trybie i wydziale oraz grupowaniem wariantów.
         if path == '/kierunki':
             user, _ = self._current_user(token, req_id)
             code, offers = self._api('GET', '/api/catalog', req_id=req_id)
@@ -567,6 +575,7 @@ class WebClientApp:
             )
             return self._html(start_response, 'Poznaj Kraków', body, active='krakow', user=user, csrf=csrf, extra_headers=extra_hdrs)
 
+        # Logowanie kandydatów i komisji; konta administratorów są celowo ograniczone do aplikacji desktopowej.
         if path == '/logowanie':
             err = ''
             next_target = query.get('next', '')
@@ -609,7 +618,7 @@ class WebClientApp:
             )
             return self._html(start_response, 'Logowanie', body, csrf=csrf, extra_headers=extra_hdrs)
 
-        if path == '/wyloguj' and method == 'POST':
+        if path in ('/wyloguj', '/client/wyloguj') and method == 'POST':
             form = self._read_form(environ)
             if not form.get('csrf') or form.get('csrf') != csrf:
                 return self._send(start_response, 403, b'Invalid CSRF token', 'text/plain; charset=utf-8')
@@ -619,6 +628,7 @@ class WebClientApp:
             hdrs.append(self._cookie_header(TOKEN_COOKIE, '', secure=self._is_secure(environ), httponly=True, max_age=0))
             return self._redirect(start_response, '/logowanie', hdrs)
 
+        # Pulpit zalogowanego kandydata: lista jego zgłoszeń oraz ostatnie zdarzenia audytowe z Kafki.
         if path == '/pulpit':
             user, ws = self._current_user(token, req_id, include_workspace=True)
             if not user:
@@ -647,7 +657,8 @@ class WebClientApp:
                 f'<span style="color:var(--pk-muted);font-size:12px;">({_esc(ev["topic"])} · {_esc(ev.get("latency_ms", 0))} ms)</span></li>'
                 for ev in events_list
             )
-            clock_label = str(((ws or {}).get('campaign') or {}).get('now_label') or '')
+            camp = (ws or {}).get('campaign') or {}
+            clock_label = str(camp.get('now_label') or _application_deadline(camp.get('now')) or '')
             body = (
                 f'<h1>Pulpit · {_esc(user["first_name"])} {_esc(user["last_name"])}</h1>'
                 f'<div class="btn-row" style="margin-bottom:16px;">'

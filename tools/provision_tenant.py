@@ -1,4 +1,9 @@
-"""Generator izolowanej konfiguracji kontenerowej dla pojedynczego tenanta (.env.tenant-<id>)."""
+"""Generator izolowanej konfiguracji kontenerowej Docker dla pojedynczej uczelni (tenanta).
+
+Skrypt tworzy plik środowiskowy `.env.tenant-<id>` używany przez `docker-compose.tenant.yml`
+w architekturze mikroserwisowej systemu Rekrutacja PK. Automatycznie losuje kryptograficznie
+bezpieczne hasła baz, klucze podpisujące oraz identyfikator klastra Kafka, eliminując ręczne błędy.
+"""
 import argparse
 import base64
 from pathlib import Path
@@ -8,7 +13,7 @@ from uuid import uuid4
 
 
 def generate_kafka_cluster_id():
-    """Zwraca poprawny 22-znakowy UUID zakodowany URL-safe Base64 dla Apache Kafka 3.9 KRaft."""
+    """Generuje poprawny 22-znakowy identyfikator klastra (URL-safe Base64) wymagany przez Kafka KRaft."""
     while True:
         cluster_id = base64.urlsafe_b64encode(uuid4().bytes).decode('ascii').rstrip('=')
         if not cluster_id.startswith('-'):
@@ -16,7 +21,7 @@ def generate_kafka_cluster_id():
 
 
 def main():
-    """Parsuje parametry CLI, generuje losowe sekrety i zapisuje plik środowiskowy tenanta."""
+    """Odczytuje parametry z linii poleceń, generuje losowe sekrety i zapisuje gotowy plik `.env` tenanta."""
     parser = argparse.ArgumentParser(description='Generate isolated per-client Docker environment configuration.')
     parser.add_argument('--tenant', required=True, help='Short alphanumeric tenant identifier (e.g. pk, agh, pw).')
     parser.add_argument('--port', type=int, default=8082, help='External HTTP port for this client API Gateway.')
@@ -25,10 +30,12 @@ def main():
     parser.add_argument('--output', type=Path, help='Custom destination path for the generated env file.')
     args = parser.parse_args()
 
+    # Ograniczenie nazwy tenanta do bezpiecznych znaków zapewnia poprawność nazw kontenerów i wolumenów Docker.
     tenant = args.tenant.strip().lower()
     if not re.fullmatch(r'[a-z][a-z0-9_]{1,23}', tenant):
         raise SystemExit('Tenant ID must be 2-24 chars: lowercase letters, digits or underscore, starting with a letter.')
 
+    # Każde wdrożenie uczelniane otrzymuje własne, losowe klucze i hasła izolujące je od innych instancji.
     dest = args.output or (Path(__file__).resolve().parents[1] / f'.env.tenant-{tenant}')
     lines = [
         f'TENANT_ID={tenant}',

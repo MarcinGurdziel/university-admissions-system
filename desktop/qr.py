@@ -1,4 +1,9 @@
-"""Offline'owy renderer kodów QR dla Qt wykorzystujący czysto pythonową bibliotekę segno."""
+"""Offline'owy generator i widżet wyświetlania kodów QR dla aplikacji desktopowej.
+
+Zamienia adres portalu webowego (tunelu HTTPS lub serwera w sieci lokalnej LAN) na czytelny
+kod QR rysowany wektorowo, dzięki czemu kandydaci i członkowie komisji mogą szybko otworzyć
+portal na telefonie. Wykorzystywany jest w zakładce „Administracja -> Portal i sieć” (pages.py).
+"""
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QWidget
@@ -15,6 +20,7 @@ class QrWidget(QWidget):
         self.set_text(text)
 
     def set_text(self, text):
+        """Koduje podany tekst lub adres URL w macierz kodu QR (z obsługą pustego adresu i błędów)."""
         self._text = (text or '').strip()
         self._matrix = []
         self._empty_message = 'Kod QR pojawi się po ustawieniu adresu.'
@@ -31,6 +37,7 @@ class QrWidget(QWidget):
         self.update()
 
     def paintEvent(self, event):
+        """Rysuje białą ramkę z marginesem ciszy (quiet zone) i modułami kodu QR lub komunikatem zastępczym."""
         painter = QPainter(self)
         area = QRectF(self.rect())
         painter.fillRect(area, QColor('#FFFFFF'))

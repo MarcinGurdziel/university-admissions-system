@@ -1,4 +1,10 @@
-"""Buduje przenośny pakiet Windows x64 zawierający Pythona, Qt (PySide6) oraz bazę PostgreSQL."""
+"""Skrypt budowania gotowego, przenośnego pakietu systemu Rekrutacja PK dla Windows x64.
+
+Odpowiada za spakowanie aplikacji desktopowej (Python + interfejs PySide6/Qt), lokalnego
+serwera Django oraz wbudowanej bazy danych PostgreSQL do jednego katalogu i archiwum ZIP,
+które działa bez instalacji i uprawnień administratora. Współpracuje z `start.py` (główny
+punkt wejścia pakietu) oraz `tools/package_source.py` (lista publicznych zasobów).
+"""
 from importlib.util import find_spec
 from pathlib import Path
 import os
@@ -15,6 +21,7 @@ release = ROOT / 'dist' / RELEASE
 build = ROOT / 'build' / RELEASE
 release.mkdir(parents=True, exist_ok=True)
 dest = release / 'RekrutacjaPK'
+# Krok 1: sprawdzenie gotowości środowiska budowania oraz ochrona przed nadpisaniem istniejących danych użytkownika.
 package_only = '--package-only' in sys.argv
 if package_only and not (dest / 'RekrutacjaPK.exe').exists():
     raise SystemExit('Brak zbudowanej aplikacji. Najpierw uruchom pełne budowanie.')
@@ -34,6 +41,7 @@ env = dict(os.environ, DJANGO_SETTINGS_MODULE='server.settings')
 # Zależność ICU dla Qt musi wskazywać systemowe DLL Windows, a nie niekompatybilną wersję z innej aplikacji.
 windows = Path(os.environ.get('SystemRoot', 'C:/Windows'))
 env['PATH'] = os.pathsep.join(str(p) for p in [Path(sys.executable).parent, Path(sys.base_prefix), windows/'System32', windows])
+# Krok 2: skompilowanie aplikacji do pliku wykonywalnego RekrutacjaPK.exe za pomocą narzędzia PyInstaller.
 command = [sys.executable, '-m', 'PyInstaller', '--noconfirm', '--onedir', '--windowed',
            '--distpath', str(release), '--workpath', str(build / 'work'), '--specpath', str(build),
            '--name', 'RekrutacjaPK', '--icon', str(ROOT / 'assets' / 'pk.ico'),
@@ -51,6 +59,7 @@ for source in public_assets():
 command.append(str(ROOT / 'start.py'))
 if not package_only:
     subprocess.run(command, check=True, env=env)
+# Krok 3: dołączenie przenośnego PostgreSQL, opcjonalnego tunelu Cloudflare oraz dokumentacji dla użytkownika.
 if not package_only:
     shutil.copytree(ROOT / 'vendor/pgsql', dest / 'vendor/pgsql', dirs_exist_ok=True)
 elif not (dest / 'vendor/pgsql/bin/postgres.exe').exists():
@@ -72,7 +81,7 @@ for source in public_files():
 # przysłania go i powoduje błąd brakującej procedury przed otwarciem okna aplikacji.
 if (dest / '_internal/icuuc.dll').exists():
     raise RuntimeError('Nieprawidłowa biblioteka ICU w pakiecie. Sprawdź PATH środowiska budowania.')
-# Zbieranie plików licencji zainstalowanych pakietów Pythona oraz pakowanie dystrybucyjnego ZIP.
+# Krok 4: zebranie plików licencji użytych bibliotek Pythona oraz utworzenie dystrybucyjnego archiwum ZIP.
 licenses = dest / 'licenses'
 licenses.mkdir(exist_ok=True)
 import importlib.metadata

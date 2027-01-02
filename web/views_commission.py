@@ -1,4 +1,10 @@
-"""Widoki panelu komisji rekrutacyjnej: pulpit, weryfikacja zgłoszeń, operacje zbiorcze, oferty, ranking na żywo i akademiki."""
+"""Widoki panelu komisji rekrutacyjnej w portalu webowym Rekrutacji PK.
+
+Obsługuje codzienną pracę członków komisji: podgląd statystyk edycji na pulpicie,
+kolejkę weryfikacji zgłoszeń, indywidualne i zbiorcze zatwierdzanie dokumentów,
+tworzenie i edycję ofert kierunków, publikację list rankingowych, korekty punktacji
+oraz podgląd statystyk akademików. Wykorzystuje logikę domenową z modułu ``admissions``.
+"""
 from hashlib import sha256
 import json
 from urllib.parse import urlencode
@@ -113,6 +119,7 @@ def application_review_view(request, app_id):
     app_obj = Application.objects.select_related('offer__campaign', 'offer__program__faculty', 'round').filter(pk=app_id).first()
     if not app_obj:
         return render(request, 'web/error.html', {'title': 'Nie znaleziono zgłoszenia', 'message': 'Wskazane zgłoszenie nie istnieje.'}, status=404)
+    # Szkice robocze są widoczne wyłącznie dla kandydata aż do formalnego złożenia wniosku.
     if app_obj.status == 'draft':
         return render(request, 'web/error.html', {
             'title': 'Zgłoszenie w trakcie edycji',
@@ -122,6 +129,7 @@ def application_review_view(request, app_id):
     if request.method == 'POST':
         op = request.POST.get('op', '')
         try:
+            # Przekazujemy oczekiwaną rewizję i ID zdjęcia, aby wykluczyć decyzję podjętą na nieaktualnych danych.
             expected_rev = int(request.POST.get('expected_revision', '0') or 0) or None
             photo_raw = request.POST.get('expected_photo_id', '').strip()
             expected_photo = int(photo_raw) if photo_raw.isdigit() else None
@@ -187,6 +195,7 @@ def batch_view(request):
     if operation not in ('verify', 'publish'):
         return redirect_with_flash('/komisja/weryfikacja', 'Nieobsługiwana operacja zbiorcza.', 'error', request)
 
+    # Tryb „zaznacz wszystkie pasujące” podlega twardemu limitowi bezpieczeństwa, aby uniknąć przypadkowych masowych zmian.
     all_pending = operation == 'verify' and request.POST.get('selection') == 'all-filtered'
     if all_pending:
         filters = _review_filters(request.GET)
@@ -233,6 +242,7 @@ def batch_view(request):
             'expected_rounds': {str(o['id']): o['round'] for o in offers if o['id'] in ids and o['round']},
         }
 
+    # Operacja zbiorcza działa dwuetapowo: najpierw symulacja (preview), a dopiero po potwierdzeniu zapis (commit).
     result = None
     error = ''
     committed = False
@@ -311,6 +321,7 @@ def offers_view(request):
 
 @web_view(roles=('commission',))
 def create_offer_view(request):
+    """Formularz dodawania nowej oferty kierunku studiów przed rozpoczęciem pierwszej tury naboru."""
     campaign = selected_campaign(request)
     all_subjects = sorted(set(AllowedSubject.objects.values_list('subject', flat=True)))
     all_professions = sorted(set(AllowedProfession.objects.values_list('name', flat=True)))
@@ -353,6 +364,7 @@ def create_offer_view(request):
 
 @web_view(roles=('commission',))
 def edit_offer_view(request, offer_id):
+    """Formularz edycji parametrów istniejącej oferty (limit miejsc, minimum, opłaty, przedmioty i kwalifikacje)."""
     offer_obj = Offer.objects.select_related('program__faculty', 'campaign').prefetch_related('allowed_subjects', 'allowed_professions').filter(pk=offer_id).first()
     if not offer_obj:
         return render(request, 'web/error.html', {'title': 'Nie znaleziono oferty', 'message': 'Wskazana oferta nie istnieje.'}, status=404)
@@ -390,6 +402,7 @@ def edit_offer_view(request, offer_id):
 
 @web_view(roles=('commission',))
 def publish_offer_view(request, offer_id):
+    """Publikuje listę rankingową dla wybranej oferty w bieżącej turze (wyłącznie żądaniem POST)."""
     if request.method != 'POST':
         return redirect(f'/komisja/ranking/{offer_id}')
     next_url = safe_redirect_target(request, request.POST.get('next'), f'/komisja/ranking/{offer_id}')
@@ -407,6 +420,7 @@ def publish_offer_view(request, offer_id):
 
 @web_view(roles=('commission',))
 def publications_view(request, offer_id):
+    """Prezentuje archiwalną historię wszystkich opublikowanych wersji list rankingowych dla danego kierunku."""
     offer_obj = Offer.objects.select_related('program__faculty').filter(pk=offer_id).first()
     if not offer_obj:
         return render(request, 'web/error.html', {'title': 'Nie znaleziono oferty', 'message': 'Wskazana oferta nie istnieje.'}, status=404)
@@ -433,6 +447,7 @@ def publications_view(request, offer_id):
 
 @web_view(roles=('commission',))
 def ranking_list_view(request):
+    """Zestawienie ofert posortowane według liczby zgłoszeń z filtrowaniem HTMX i przejściem do rankingu na żywo."""
     campaign = selected_campaign(request)
     offers = catalog_offers(campaign)
     insights = commission_dashboard_insights(campaign, offers)
@@ -474,6 +489,7 @@ def ranking_live_view(request, offer_id):
         row['submitted_fmt'] = fmt_dt(row['submitted_at'])
         row['can_correct'] = bool(preview['published_version'] and offer_obj.degree != 'PG'
                                   and row['status'] in ('qualified', 'waitlist', 'confirmed'))
+    # Skrót zawartości podglądu pozwala pominąć ponowne renderowanie (HTTP 204), gdy kolejność i wyniki się nie zmieniły.
     version = sha256(json.dumps(preview, sort_keys=True, default=str).encode()).hexdigest()[:20]
     ctx = {
         'active_nav': 'commission_ranking',
@@ -494,6 +510,7 @@ def correction_view(request, app_id):
     app_obj = Application.objects.select_related('offer__program__faculty', 'candidate', 'round').filter(pk=app_id).first()
     if not app_obj:
         return render(request, 'web/error.html', {'title': 'Nie znaleziono zgłoszenia', 'message': 'Wskazane zgłoszenie nie istnieje.'}, status=404)
+    # Szkice robocze są widoczne wyłącznie dla kandydata aż do formalnego złożenia wniosku.
     if app_obj.status == 'draft':
         return render(request, 'web/error.html', {'title': 'Brak dostępu', 'message': 'Nieprzesłany szkic zgłoszenia jest prywatny dla kandydata.'}, status=403)
     keys = ['M', 'P1', 'P2'] if app_obj.offer.degree == 'I' else ['average'] if app_obj.offer.degree == 'II' else []
@@ -521,6 +538,7 @@ def correction_view(request, app_id):
 
 @web_view(roles=('commission',))
 def housing_stats_view(request):
+    """Wyświetla zbiorcze statystyki wniosków o akademiki, obłożenie domów studenckich oraz próg odległości."""
     campaign = selected_campaign(request)
     data = housing.housing_workspace(request.web_user, campaign)
     counts = data.get('counts', {})

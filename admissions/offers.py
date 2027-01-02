@@ -1,4 +1,10 @@
-"""Katalog kierunków: powiązania między ofertami oraz edycja warunków przed pierwszą turą."""
+"""Zarządzanie ofertą kierunków: propozycje pokrewnych kierunków oraz planowanie warunków naboru.
+
+Plik obsługuje dwie ważne funkcje systemu Rekrutacja PK: podpowiada kandydatowi podobne
+kierunki (np. gdy szuka alternatywy lub znajduje się na liście rezerwowej) oraz pozwala komisji
+i administratorom dodawać lub zmieniać parametry ofert (limity, opłaty, przedmioty) wyłącznie
+przed rozpoczęciem pierwszej tury naboru. Łączy się z warstwą API (`api.py`) i usługami (`services.py`).
+"""
 from django.db import transaction
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
@@ -9,7 +15,8 @@ from .services import audit, current_campaign, locked_offer, require_staff
 
 
 def related_offers(source, candidate=None):
-    """Wybiera do trzech innych kierunków. Powiązanie wynika z warunków ofert."""
+    """Wyszukuje do trzech pokrewnych ofert na podstawie wspólnych kwalifikacji, przedmiotów lub wydziału."""
+    # Gdy przeglądana oferta pochodzi z archiwalnej edycji, propozycje szukamy już w aktualnym naborze.
     campaign = current_campaign() if source.campaign.closed else source.campaign
     if not campaign or campaign.closed:
         return []
@@ -21,6 +28,7 @@ def related_offers(source, candidate=None):
     peers = (campaign.offers.filter(degree=source.degree, state='open').exclude(program=source.program)
              .select_related('program__faculty'))
     if getattr(candidate, 'role', None) == 'candidate':
+        # Nie proponujemy ponownie kierunków, na które ten kandydat już złożył zgłoszenie.
         applied = candidate.applications.filter(offer__campaign=campaign, offer__degree=source.degree).values('offer__program_id')
         peers = peers.exclude(program_id__in=applied)
 
@@ -40,6 +48,7 @@ def related_offers(source, candidate=None):
         elif offer.program.faculty_id == source.program.faculty_id:
             by_faculty.append((offer, 'Ten sam wydział', []))
 
+    # Priorytet dopasowania: najpierw wspólne zawody technika, potem rozszerzenia maturalne, na końcu ten sam wydział.
     choices = sorted(by_profession or by_subject or by_faculty, key=lambda row: (
         -len(row[2]), row[0].mode != source.mode, row[0].program.name.casefold(), row[0].pk,
     ))

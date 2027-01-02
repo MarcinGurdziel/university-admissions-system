@@ -1,6 +1,9 @@
-"""Pomiar kontrolowanego naruszenia 2NF/3NF i projekcji agregatowej na izolowanych kopiach TEMP.
+"""Pomiar kontrolowanej denormalizacji (naruszenia 2NF/3NF) i projekcji agregatowej na tabelach TEMP.
 
-Eksperyment nie modyfikuje trwałych danych aplikacji ani flag optymalizatora PostgreSQL.
+Plik weryfikuje w systemie Rekrutacja PK, ile przyspieszenia daje utrzymywanie skopiowanego
+katalogu kierunków oraz wstępnie policzonych statystyk zgłoszeń (przez wyzwalacze) względem
+klasycznych złączeń SQL. Korzysta z tabel tymczasowych i katalogu `portable.DATA`, dzięki czemu
+nie zmienia trwałych danych rekrutacyjnych ani ustawień optymalizatora PostgreSQL.
 """
 from datetime import datetime, timezone
 from pathlib import Path
@@ -12,6 +15,7 @@ import statistics
 import psycopg
 from portable import DATA
 
+# Definicja tymczasowych kopii tabel katalogu, syntetycznych zgłoszeń oraz wyzwalaczy utrzymujących projekcje.
 SETUP = """
 CREATE TEMP TABLE dn_faculty AS SELECT id,name FROM admissions_faculty;
 ALTER TABLE dn_faculty ADD PRIMARY KEY(id);
@@ -77,6 +81,7 @@ CREATE TRIGGER dn_application_write AFTER INSERT OR UPDATE OR DELETE ON dn_appli
 ANALYZE dn_application; ANALYZE dn_catalog; ANALYZE dn_stats;
 """
 
+# Wariant znormalizowany (złączenia i agregacja w locie) vs wariant zdenormalizowany (gotowe projekcje).
 NORMALIZED = """
 SELECT s.offer_id,s.subject,p.id AS program_id,p.name AS program_name,
  f.id AS faculty_id,f.name AS faculty_name,
@@ -99,12 +104,12 @@ ORDER BY c.offer_id,c.subject
 
 
 def digest(rows):
-    """Zwraca skrót SHA-256 zbioru wierszy do weryfikacji równoważności wyników."""
+    """Wyznacza skrót SHA-256 zbioru wierszy, aby potwierdzić identyczność wyników obu wariantów."""
     return hashlib.sha256(repr(rows).encode('utf-8')).hexdigest()
 
 
 def measure(conn, query, repeats):
-    """Wykonuje rozgrzewkę zapytania, a następnie zbiera plany EXPLAIN (ANALYZE, BUFFERS)."""
+    """Wykonuje rozgrzewkę pamięci podręcznej, a następnie zbiera powtarzalne plany EXPLAIN (ANALYZE, BUFFERS)."""
     conn.execute(query).fetchall()  # rozgrzewka poza pomiarami
     plans = [conn.execute('EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) ' + query).fetchone()[0][0] for _ in range(repeats)]
     times = [p['Execution Time'] for p in plans]
@@ -113,7 +118,11 @@ def measure(conn, query, repeats):
 
 
 def run(rows=100000, repeats=7, output=None):
-    """Przeprowadza pomiar odczytów, spójności wyzwalaczy DML oraz narzutu zapisu na tabelach TEMP."""
+    """Przeprowadza pełny eksperyment denormalizacji: odczyty, testy wyzwalaczy DML oraz narzut zapisu.
+
+    Wszystkie operacje odbywają się na izolowanych tabelach TEMP i kończą wycofaniem transakcji,
+    a raporty z pomiarów (SQL, JSON, Markdown) są zapisywane na dysku.
+    """
     out = Path(output) if output else DATA / 'benchmarks' / ('denormalization-' + datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S'))
     out.mkdir(parents=True, exist_ok=True)
     params = dict(host='127.0.0.1', port=os.environ['PK_DB_PORT'], user=os.environ['PK_DB_USER'],

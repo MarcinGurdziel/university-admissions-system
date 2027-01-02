@@ -1,4 +1,9 @@
-"""Wektorowe znaki graficzne kierunków i wydziałów Politechniki Krakowskiej rysowane przez QPainter."""
+"""Wektorowe symbole graficzne (piktogramy) wydziałów i wybranych kierunków Politechniki Krakowskiej.
+
+Rysuje w locie lekkie ikony dziedzinowe (np. budynek dla Architektury, kod dla Informatyki,
+most dla Lądowej) w barwach właściwego wydziału, automatycznie dostosowane do motywu jasnego
+i ciemnego. Jest używany na kartach katalogu w discover.py oraz w eksploratorze lecturers.py.
+"""
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QWidget
@@ -30,6 +35,7 @@ class ProgrammeMark(QWidget):
         self.setFixedSize(width, height)
 
     def paintEvent(self, event):
+        """Rysuje zaokrąglone tło w odcieniu wydziału oraz wektorowy symbol przypisany do kierunku."""
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)

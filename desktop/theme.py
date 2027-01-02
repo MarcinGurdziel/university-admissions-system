@@ -1,4 +1,9 @@
-"""Paleta Qt i odmiany stylów zależne od ustawień konta."""
+"""Zarządzanie motywem kolorystycznym (jasnym i ciemnym) aplikacji desktopowej Rekrutacja PK.
+
+Definiuje ciemny arkusz stylów QSS, paletę Qt oraz funkcje pomocnicze rozjaśniające barwy tekstu
+i przyciemniające akcenty wydziałów tak, aby zachować wysoki kontrast i czytelność w obu trybach.
+Jest używany przez desktop/app.py przy logowaniu i zmianie motywu oraz przez większość widżetów.
+"""
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication, QWidget
 
@@ -85,11 +90,13 @@ QToolTip {{ background: #29415D; color: #F2F7FC; border: 1px solid #547395; }}
 
 
 def dark_mode():
+    """Sprawdza, czy aplikacja działa aktualnie w trybie ciemnym wybranym na koncie użytkownika."""
     app = QApplication.instance()
     return app is not None and app.property('accountTheme') == 'dark'
 
 
 def theme_value(light, dark):
+    """Zwraca wariant wartości (np. koloru lub stylu) odpowiedni dla aktywnego motywu aplikacji."""
     return dark if dark_mode() else light
 
 
@@ -117,12 +124,14 @@ def dark_tint(color, strength=.18):
 
 
 def set_themed_style(widget, light, dark):
+    """Zapamiętuje w widżecie oba warianty arkusza QSS i od razu nakłada ten zgodny z bieżącym motywem."""
     widget.setProperty('lightStyle', light)
     widget.setProperty('darkStyle', dark)
     widget.setStyleSheet(theme_value(light, dark))
 
 
 def dark_palette(light_palette):
+    """Tworzy ciemną paletę QPalette dla natywnych kontrolek Qt (linki, zaznaczenia, podpowiedzi)."""
     palette = QPalette(light_palette)
     roles = QPalette.ColorRole
     for role, value in {
@@ -139,10 +148,12 @@ def dark_palette(light_palette):
 
 
 def apply_window_theme(window, theme, base_style, light_palette):
+    """Przełącza motyw całego okna głównego i aktualizuje indywidualne style wszystkich podrzędnych widżetów."""
     app = QApplication.instance()
     app.setProperty('accountTheme', theme)
     app.setPalette(dark_palette(light_palette) if theme == 'dark' else light_palette)
     window.setStyleSheet(base_style + (DARK_STYLE if theme == 'dark' else ''))
+    # Odświeżamy także kontrolki mające własne pary stylów zapisane przez set_themed_style().
     property_name = 'darkStyle' if theme == 'dark' else 'lightStyle'
     for widget in window.findChildren(QWidget):
         style = widget.property(property_name)

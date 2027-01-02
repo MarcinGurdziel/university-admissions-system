@@ -1,4 +1,9 @@
-"""Wspólny zestaw kontrolek Qt, stylów QSS, wektorowych ikon liniowych oraz pomocników układu."""
+"""Wspólna biblioteka kontrolek interfejsu, stylów QSS i ikon liniowych dla aplikacji desktopowej.
+
+Stanowi fundament wizualny wszystkich ekranów Rekrutacji PK: definiuje bazowy arkusz stylów,
+zestaw wektorowych ikon menu, gotowe fabryki przycisków, kart, etykiet, tabel i pól formularza
+oraz pasek kroków (Journey). Z tego modułu korzysta praktycznie każdy plik w katalogu desktop/.
+"""
 from PySide6.QtCore import Qt, QSize, QRectF, QPointF, QTimer, QPropertyAnimation
 from PySide6.QtGui import QColor, QPainter, QPen, QFont, QPixmap, QIcon, QPainterPath, QPolygonF, QLinearGradient, QPalette
 from PySide6.QtWidgets import (QApplication, QWidget, QFrame, QLabel, QVBoxLayout, QHBoxLayout, QPushButton,
@@ -159,7 +164,9 @@ QToolTip { background: #12385F; color: white; border: none; padding: 8px; }
 
 
 def label(text, size=13, color=None, bold=False, wrap=False):
+    """Tworzy bezpieczną etykietę czystego tekstu (PlainText) z kolorem dostosowującym się do motywu."""
     item = QLabel(str(text))
+    # PlainText chroni przed przypadkowym interpretowaniem tekstu wpisanego przez użytkownika jako HTML.
     item.setTextFormat(Qt.TextFormat.PlainText)
     item.setWordWrap(wrap)
     font = QFont('Segoe UI', size)
@@ -172,6 +179,7 @@ def label(text, size=13, color=None, bold=False, wrap=False):
 
 
 def button(text, callback=None, secondary=False, danger=False):
+    """Tworzy stylowany przycisk (główny, drugorzędny lub ostrzegawczy) z opcjonalną akcją kliknięcia."""
     item = QPushButton(text)
     item.setCursor(Qt.CursorShape.PointingHandCursor)
     item.setProperty('secondary', secondary)
@@ -216,6 +224,7 @@ class NavigationButton(QPushButton):
             self.setToolTip(accessible)
 
     def paintEvent(self, event):
+        """Rysuje przycisk nawigacji oraz opcjonalną plakietkę z liczbą nieodczytanych powiadomień."""
         super().paintEvent(event)
         if self.unread:
             painter = QPainter(self)
@@ -235,6 +244,7 @@ class NavigationButton(QPushButton):
 
 
 def box(parent=None, spacing=12, margins=0, horizontal=False):
+    """Tworzy pionowy lub poziomy układ (QVBoxLayout/QHBoxLayout) ze spójnymi odstępami i marginesami."""
     layout = QHBoxLayout(parent) if horizontal else QVBoxLayout(parent)
     layout.setContentsMargins(margins, margins, margins, margins)
     layout.setSpacing(spacing)
@@ -242,12 +252,14 @@ def box(parent=None, spacing=12, margins=0, horizontal=False):
 
 
 def card(margins=22):
+    """Tworzy białą (lub ciemną w trybie nocnym) zaokrągloną kartę wraz z jej wewnętrznym układem."""
     frame = QFrame()
     frame.setObjectName('card')
     return frame, box(frame, margins=margins)
 
 
 def chip(text, color='#003571', background='#EAF1FA'):
+    """Tworzy kompaktową pigułkę-etykietę (np. oznaczenie wydziału, trybu studiów lub etapu naboru)."""
     item = QLabel(str(text))
     item.setTextFormat(Qt.TextFormat.PlainText)
     style = 'border-radius: 5px; padding: 5px 8px; font-size: 11px; font-weight: 600;'
@@ -258,6 +270,7 @@ def chip(text, color='#003571', background='#EAF1FA'):
 
 
 def field(layout, title, value='', placeholder='', secret=False):
+    """Dodaje do podanego układu etykietę oraz pole tekstowe (opcjonalnie z maskowaniem hasła)."""
     layout.addWidget(label(title, 12, MUTED, True))
     item = QLineEdit(str(value))
     item.setPlaceholderText(placeholder)
@@ -272,6 +285,7 @@ class SelectBox(QComboBox):
     """Rozwijana lista QComboBox z własną, czysto rysowaną strzałką wskaźnika."""
 
     def paintEvent(self, event):
+        """Rysuje standardową listę rozwijaną oraz wektorową strzałkę po prawej stronie."""
         super().paintEvent(event)
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -281,6 +295,7 @@ class SelectBox(QComboBox):
 
 
 def combo(items, label_text=''):
+    """Tworzy stylowaną listę rozwijaną wypełnioną parami (etykieta wyświetlana, wartość danych)."""
     item = SelectBox()
     view = QListView()
     view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -298,7 +313,10 @@ def combo(items, label_text=''):
 
 
 class RowDelegate(QStyledItemDelegate):
+    """Delegat komórek tabeli usuwający kropkowaną ramkę fokusu wokół pojedynczej komórki."""
+
     def initStyleOption(self, option, index):
+        """Czyści flagę fokusu pojedynczej komórki, zachowując spójne podświetlenie całego wiersza."""
         super().initStyleOption(option, index)
         option.state &= ~QStyle.StateFlag.State_HasFocus
 
@@ -330,6 +348,7 @@ def table(headers, rows, stretch=0):
 
 
 def scroll_page():
+    """Tworzy przewijany kontener strony wraz z wewnętrznym widżetem i głównym układem pionowym."""
     scroll = QScrollArea()
     scroll.setWidgetResizable(True)
     scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -352,6 +371,7 @@ class Journey(QWidget):
         self.setAccessibleName('Etapy rekrutacji: ' + ', '.join(stages))
 
     def paintEvent(self, event):
+        """Rysuje ponumerowane kółka kolejnych kroków połączone linią i podpisane etykietami."""
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         width = self.width() / len(self.stages)

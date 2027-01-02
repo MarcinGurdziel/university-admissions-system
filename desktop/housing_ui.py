@@ -1,4 +1,10 @@
-"""Wnioski o akademik i zarządzanie miejscami w domach studenckich."""
+"""Podstrona „Akademiki”: statystyki i konfiguracja domów studenckich oraz widok wniosku kandydata.
+
+Administrator zarządza tu opisami i limitami miejsc w domach studenckich DS1–DS4 oraz obserwuje
+mapę zasięgu przydziału. Obecnie z aplikacji desktopowej loguje się wyłącznie administrator
+(kandydaci składają wnioski przez portal webowy), natomiast widok kandydata zawarty w tym module
+pozostaje dla zachowania kompatybilności testów GUI oraz spójności z dokumentacją projektu.
+"""
 from datetime import datetime
 
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -15,6 +21,7 @@ TEAL = '#147D69'
 
 
 def km(value):
+    """Formatuje odległość w kilometrach z polskim przecinkiem dziesiętnym (np. '12,40 km')."""
     return f'{float(value):.2f}'.replace('.', ',') + ' km'
 
 
@@ -26,6 +33,7 @@ class ResidenceIllustration(QWidget):
         self.setFixedSize(126, 84)
 
     def paintEvent(self, event):
+        """Rysuje minimalistyczną sylwetkę czterech domów studenckich osiedla w Czyżynach."""
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
@@ -47,6 +55,7 @@ class HousingPages:
     """Miksin widoków akademików dla kandydata (wybór domu na mapie) oraz pracowników (zasięg i obsada)."""
 
     def page_housing(self):
+        """Wybiera widok akademików odpowiedni do roli: formularz kandydata lub panel statystyk pracownika."""
         data = self.data['housing']
         if self.role == 'candidate':
             self.title('Akademiki', 'Osiedle Studenckie Politechniki Krakowskiej w Czyżynach')

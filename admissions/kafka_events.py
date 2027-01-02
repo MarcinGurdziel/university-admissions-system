@@ -1,9 +1,10 @@
-"""Bezpieczny transakcyjnie (commit-safe) wydawca zdarzeń domenowych Apache Kafka dla pk-admissions-core.
+"""Bezpieczny transakcyjnie wydawca zdarzeń rekrutacyjnych do szyny Apache Kafka lub mostka HTTP.
 
-Publikuje wersjonowane koperty JSON dopiero po zatwierdzeniu transakcji PostgreSQL (`on_commit`),
-dzięki czemu wycofane operacje nigdy nie emitują fałszywych zdarzeń. Obsługuje brokera Kafka
-przez `confluent-kafka` lub `kafka-python-ng` po skonfigurowaniu `PK_KAFKA_BOOTSTRAP`, pozostaje
-bez kosztu w lokalnym trybie offline oraz udostępnia odbiornik w pamięci dla testów jednostkowych.
+Plik odpowiada za przekazywanie ważnych zdarzeń z systemu Rekrutacja PK (np. złożenie zgłoszenia,
+publikacja rankingu, przydział akademika) do zewnętrznych usług analitycznych i raportowych.
+Zdarzenia wysyłane są dopiero po trwałym zapisaniu zmian w PostgreSQL (`on_commit`), przed wysyłką
+automatycznie wycinane są wrażliwe dane osobowe (Privacy by Design), a w lokalnym trybie offline
+moduł działa bez obciążania systemu.
 """
 from datetime import datetime, timezone
 import json
@@ -19,18 +20,38 @@ log = logging.getLogger(__name__)
 
 SCHEMA_VERSION = '1.0'
 
+# Reguły trasowania zdarzeń: prefiks akcji audytowej decyduje o docelowym temacie (topic) w Apache Kafka.
 TOPIC_ROUTES = (
-    (('application.', 'oath.', 'document.'), 'pk.admissions.applications'),
-    (('publication.', 'campaign.', 'offer.'), 'pk.admissions.rankings'),
+    (('application.', 'oath.', 'enrollment.', 'document.'), 'pk.admissions.applications'),
+    (('publication.', 'ranking.', 'campaign.', 'offer.'), 'pk.admissions.rankings'),
     (('housing.', 'dormitory.'), 'pk.admissions.housing'),
     (('editorial.', 'program.'), 'pk.admissions.editorial'),
 )
 DEFAULT_TOPIC = 'pk.admissions.audit'
+# Pola PII i wolne komentarze wycinane z koperty Kafka (Privacy by Design, ZBD §13.6);
+# pełne `details` (w tym `reason` wymagane przez F18/F22) pozostają wyłącznie w `admissions_auditevent`.
+_PII_PAYLOAD_KEYS = frozenset({
+    'email', 'reason', 'feedback', 'student_number', 'pesel', 'phone',
+    'address', 'first_name', 'last_name', 'password', 'body', 'message', 'note',
+})
 
 _LOCK = Lock()
 _PRODUCER = None
 _PRODUCER_BACKEND = None
 _TEST_SINK = None
+
+
+def _sanitize_payload(value):
+    """Rekurencyjnie usuwa z ładunku Kafka pola mogące zawierać dane osobowe lub wolny tekst."""
+    if isinstance(value, dict):
+        return {
+            key: _sanitize_payload(item)
+            for key, item in value.items()
+            if str(key).strip().lower() not in _PII_PAYLOAD_KEYS
+        }
+    if isinstance(value, list):
+        return [_sanitize_payload(item) for item in value]
+    return value
 
 
 def topic_for_action(action):
@@ -59,7 +80,7 @@ def build_envelope(*, action, entity, actor_id=None, actor_role='', details=None
         'actor_id': actor_id,
         'actor_role': str(actor_role or ''),
         'audit_id': audit_id,
-        'payload': details if isinstance(details, dict) else {},
+        'payload': _sanitize_payload(details) if isinstance(details, dict) else {},
     }
 
 
@@ -118,6 +139,7 @@ def _get_producer(bootstrap):
 
 def publish_envelope(envelope):
     """Dostarcza pojedynczą kopertę zdarzenia do odbiornika testowego, brokera Kafka lub mostka HTTP."""
+    # Odbiornik testowy ma pierwszeństwo, aby testy jednostkowe mogły deterministycznie sprawdzać emisję bez brokera.
     if _TEST_SINK is not None:
         _TEST_SINK(envelope)
         return True
@@ -137,6 +159,7 @@ def publish_envelope(envelope):
                     producer.send(topic, key=key, value=envelope)
                 return True
             except Exception as exc:
+                # Awaria zewnętrznego brokera nie przerywa pracy głównej aplikacji rekrutacyjnej.
                 log.warning('Kafka publish failed for %s (%s).', envelope.get('event_type'), exc)
 
     bridge = _http_bridge_url()
@@ -155,12 +178,13 @@ def publish_envelope(envelope):
 
 
 def schedule_domain_event(*, action, entity, actor_id=None, actor_role='', details=None, audit_id=None):
-    """Planuje publikację zdarzenia na `transaction.on_commit` (pomija pracę, gdy żaden kanał nie jest aktywny)."""
+    """Planuje publikację zdarzenia po zatwierdzeniu transakcji (nie wykonuje pracy, gdy żaden kanał nie jest aktywny)."""
     if _TEST_SINK is None and not _bootstrap_servers() and not _http_bridge_url():
         return None
     envelope = build_envelope(
         action=action, entity=entity, actor_id=actor_id,
         actor_role=actor_role, details=details, audit_id=audit_id,
     )
+    # `on_commit` gwarantuje, że wycofana transakcja bazy danych nigdy nie wyśle fałszywego zdarzenia do Kafki.
     transaction.on_commit(lambda env=envelope: publish_envelope(env))
     return envelope

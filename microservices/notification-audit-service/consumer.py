@@ -1,4 +1,10 @@
-"""Pętla konsumenta Apache Kafka dla pk-notification-audit z obsługą kolejki DLQ i idempotentności."""
+"""Konsument kolejki zdarzeń Apache Kafka dla mikroserwisu `pk-notification-audit`.
+
+Nasłuchuje w tle na wszystkie tematy rekrutacyjne (zgłoszenia, rankingi, akademiki, edycja
+treści i audyt), przekazuje poprawne komunikaty do bazy w `storage.py`, a uszkodzone lub
+niepoprawne wiadomości kieruje do kolejki błędów (DLQ), aby pojedynczy błąd nie zatrzymał
+przetwarzania pozostałych zdarzeń.
+"""
 import json
 import logging
 import os
@@ -64,6 +70,7 @@ class KafkaAuditConsumer:
             self._thread = None
 
     def _run(self):
+        # Pętla z automatycznym ponawianiem połączenia po awarii brokera Kafka (co 5 sekund).
         while not self._stop.is_set():
             consumer = None
             dlq_producer = None

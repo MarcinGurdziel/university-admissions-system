@@ -1,4 +1,9 @@
-"""Wspólny kontekst szablonów współdzielony między pełnymi stronami portalu webowego."""
+"""Dostarcza wspólne dane szablonowe dla wszystkich pełnych stron portalu webowego.
+
+Wstrzykuje do każdego widoku informacje o zalogowanym użytkowniku, aktualnej edycji
+rekrutacji, menu bocznym dopasowanym do roli, liczbie nieprzeczytanych powiadomień
+oraz komunikatach flash. Jest rejestrowany w konfiguracji szablonów Django.
+"""
 from admissions import api as api_views
 from admissions.models import Campaign
 from admissions.version import VERSION
@@ -8,6 +13,7 @@ from .helpers import FACULTY_COLORS, fmt_dt, nav_for_role, nav_sections_for_role
 
 def portal(request):
     """Buduje globalny kontekst nawigacji i edycji; pomija ciężkie zapytania przy żądaniach częściowych HTMX."""
+    # Fragmenty HTMX nie renderują paska bocznego ani nagłówka, więc nie potrzebują globalnych zapytań do bazy.
     if request.headers.get('HX-Request') == 'true':
         return {}
     user = attach_web_user(request)

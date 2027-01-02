@@ -1,4 +1,9 @@
-"""Wielowątkowy klient HTTP/HTTPS z pulą połączeń Keep-Alive i zadaniami asynchronicznymi Qt."""
+"""Wielowątkowy klient HTTP/HTTPS do komunikacji aplikacji desktopowej z serwerem Rekrutacja PK.
+
+Odpowiada za bezpieczne przesyłanie żądań JSON i plików (np. zdjęć redakcyjnych czy dokumentów)
+oraz wykonywanie długich operacji w tle, tak aby interfejs graficzny pozostał płynny.
+Korzysta z niego główne okno (app.py), launcher sieciowy (launcher.py) oraz okna dialogowe CMS.
+"""
 from http.cookiejar import DefaultCookiePolicy
 from pathlib import Path
 from threading import Lock, local
@@ -37,6 +42,7 @@ class Client:
         session = getattr(self._local, 'session', None)
         if session is None:
             session = requests.Session()
+            # Wyłączamy systemowe proxy i ciasteczka — API używa wyłącznie jawnego nagłówka Bearer.
             session.trust_env = False
             session.cookies.set_policy(DefaultCookiePolicy(allowed_domains=[]))
             adapter = HTTPAdapter(pool_connections=4, pool_maxsize=8)
@@ -81,6 +87,7 @@ class Client:
         except requests.RequestException:
             raise ApiError('Brak połączenia z serwerem. Sprawdź sieć i czy laptop serwera nadal działa. Zapisane dane pozostają na serwerze; odśwież widok przed ponowieniem operacji.')
         if not 200 <= response.status_code < 300:
+            # Jeśli serwer odrzucił token (401), unieważniamy go tylko wtedy, gdy w międzyczasie nie zalogowano nowej sesji.
             if response.status_code == 401 and self.token == token:
                 self.token = ''
             try:
@@ -106,6 +113,7 @@ class Task(QRunnable):
         self.signals = TaskSignals()
 
     def run(self):
+        """Wykonuje przekazaną funkcję w wątku roboczym i odsyła wynik lub treść wyjątku sygnałem Qt."""
         try:
             self.signals.done.emit(self.function())
         except Exception as error:

@@ -1,4 +1,10 @@
-"""Relacyjny model danych rekrutacji w PostgreSQL (w tym dekompozycja kontaktów 6NF i niezmienne publikacje)."""
+"""Relacyjny model danych całego systemu Rekrutacja PK przechowywany w bazie PostgreSQL.
+
+Ten plik definiuje strukturę wszystkich tabel i ograniczeń integralności (klucze unikalne,
+ograniczenia CHECK): od kont użytkowników, sesji, profilu kandydata i kontaktów w 6NF, przez
+edycje, tury, oferty i zgłoszenia, aż po niezmienne publikacje list rankingowych, akademiki,
+komunikator oraz dziennik audytu. Korzystają z niego niemal wszystkie pozostałe moduły projektu.
+"""
 import uuid
 from django.contrib.auth.models import AbstractUser
 from django.db import models
@@ -54,6 +60,7 @@ class ContactAnchor(models.Model):
 
 
 class CandidatePhone(models.Model):
+    """Pojedynczy fakt 6NF: niepusty numer telefonu kontaktowego kandydata."""
     contact = models.OneToOneField(ContactAnchor, primary_key=True, on_delete=models.CASCADE, db_column='user_id')
     value = models.CharField(max_length=30)
 
@@ -62,6 +69,7 @@ class CandidatePhone(models.Model):
 
 
 class CandidatePortfolio(models.Model):
+    """Pojedynczy fakt 6NF: niepusty adres HTTPS do portfolio kandydata."""
     contact = models.OneToOneField(ContactAnchor, primary_key=True, on_delete=models.CASCADE, db_column='user_id')
     value = models.URLField(max_length=500)
 
@@ -70,6 +78,7 @@ class CandidatePortfolio(models.Model):
 
 
 class CandidateNotificationAddress(models.Model):
+    """Pojedynczy fakt 6NF: niepusty adres e-mail do wysyłki powiadomień rekrutacyjnych."""
     contact = models.OneToOneField(ContactAnchor, primary_key=True, on_delete=models.CASCADE, db_column='user_id')
     value = models.EmailField(max_length=254)
 
@@ -105,6 +114,7 @@ class Residence(models.Model):
 
 
 def profile_photo_path(instance, filename):
+    """Wyznacza unikalną ścieżkę zapisu pliku zdjęcia lub dokumentu w folderze profilu użytkownika."""
     from pathlib import Path
     return f'profile/{instance.user_id}/{uuid.uuid4().hex}{Path(filename).suffix.lower()}'
 
@@ -148,6 +158,7 @@ class ProfileDocument(models.Model):
 
 
 class AcademicAverage(models.Model):
+    """Średnia ocen ze studiów I stopnia (2,00–5,00) używana w rekrutacji na II stopień."""
     user = models.OneToOneField(User, primary_key=True, on_delete=models.CASCADE)
     value = models.DecimalField(max_digits=4, decimal_places=2)
     class Meta:
@@ -155,11 +166,13 @@ class AcademicAverage(models.Model):
 
 
 class Diploma(models.Model):
+    """Tytuł zawodowy z ukończonych studiów wyższych (np. inżynier, licencjat, magister)."""
     user = models.OneToOneField(User, primary_key=True, on_delete=models.CASCADE)
     title = models.CharField(max_length=120)
 
 
 class ExamResult(models.Model):
+    """Pojedynczy wynik maturalny lub kwalifikacji technika (0–100%) w profilu kandydata."""
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='exam_results')
     subject = models.CharField(max_length=80)
     level = models.CharField(max_length=12, choices=[('basic', 'Podstawowy'), ('extended', 'Rozszerzony'), ('technical', 'Technik')])
@@ -172,12 +185,14 @@ class ExamResult(models.Model):
 
 
 class Faculty(models.Model):
+    """Wydział Politechniki Krakowskiej z krótkim kodem, nazwą i kolorem identyfikacyjnym."""
     code = models.CharField(max_length=12, unique=True)
     name = models.CharField(max_length=150)
     color = models.CharField(max_length=7)
 
 
 class Program(models.Model):
+    """Kierunek studiów przypisany do wydziału prowadzącego (i opcjonalnie wydziałów partnerskich)."""
     name = models.CharField(max_length=200)
     faculty = models.ForeignKey(Faculty, on_delete=models.PROTECT)
     partner_faculties = models.ManyToManyField(Faculty, related_name='joint_programs', blank=True)
@@ -197,6 +212,7 @@ class Campaign(models.Model):
     closed = models.BooleanField(default=False)
     demo_scenario = models.CharField(max_length=40, blank=True)
     def now(self):
+        """Zwraca aktualny czas obowiązujący w tej edycji (zegar demonstracyjny lub rzeczywisty czas serwera)."""
         return self.demo_clock or timezone.now()
 
 
@@ -239,6 +255,7 @@ class Offer(models.Model):
 
 
 class AllowedSubject(models.Model):
+    """Przedmiot maturalny na poziomie rozszerzonym uwzględniany w punktacji danej oferty I stopnia."""
     offer = models.ForeignKey(Offer, on_delete=models.CASCADE, related_name='allowed_subjects')
     subject = models.CharField(max_length=80)
     class Meta:
@@ -246,6 +263,7 @@ class AllowedSubject(models.Model):
 
 
 class AllowedProfession(models.Model):
+    """Kwalifikacja zawodowa technika punktowana zamiennie z rozszerzeniem dla danej oferty I stopnia."""
     offer = models.ForeignKey(Offer, on_delete=models.CASCADE, related_name='allowed_professions')
     name = models.CharField(max_length=80)
     class Meta:
@@ -296,10 +314,12 @@ class Application(models.Model):
 
 
 def document_path(instance, filename):
+    """Wyznacza unikalną ścieżkę zapisu pliku załącznika przypisanego do konkretnego zgłoszenia."""
     return f'{instance.application.public_id}/{uuid.uuid4().hex}{__import__("pathlib").Path(filename).suffix.lower()}'
 
 
 class Document(models.Model):
+    """Wersjonowany załącznik przypisany do zgłoszenia (świadectwo, opłata, portfolio, osiągnięcie, dyplom technika)."""
     application = models.ForeignKey(Application, on_delete=models.PROTECT, related_name='documents')
     kind = models.CharField(max_length=16, choices=[('education', 'Świadectwo / dyplom'), ('fee', 'Potwierdzenie przelewu'), ('photo', 'Zdjęcie kandydata'), ('portfolio', 'Portfolio'), ('bonus', 'Osiągnięcie'), ('qualification', 'Dyplom technika')])
     reused_from = models.ForeignKey('self', on_delete=models.PROTECT, null=True, blank=True, related_name='copies')
@@ -344,6 +364,7 @@ class RankingEntry(models.Model):
 
 
 class Notification(models.Model):
+    """Powiadomienie widoczne w skrzynce użytkownika z opcjonalnym skrótem do powiązanej sekcji lub zgłoszenia."""
     class Destination(models.TextChoices):
         APPLICATION = 'application', 'Zgłoszenie'
         HOUSING = 'housing', 'Akademiki'
@@ -360,6 +381,7 @@ class Notification(models.Model):
 
 
 class SupportMessage(models.Model):
+    """Pojedyncza wiadomość w prywatnym wątku rozmowy między kandydatem a komisją rekrutacyjną."""
     candidate = models.ForeignKey(User, on_delete=models.PROTECT, related_name='support_thread')
     sender = models.ForeignKey(User, on_delete=models.PROTECT, related_name='support_messages')
     body = models.CharField(max_length=2000)
@@ -388,6 +410,7 @@ class EmailDelivery(models.Model):
 
 
 class Dormitory(models.Model):
+    """Dom studencki Politechniki Krakowskiej (kod DS1–DS4, opis, liczba miejsc i lokalizacja na mapie)."""
     code = models.CharField(max_length=4, primary_key=True)
     name = models.CharField(max_length=50)
     address = models.CharField(max_length=150)

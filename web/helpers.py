@@ -1,4 +1,10 @@
-"""Wspólne funkcje pomocnicze do zapytań, formatowania i prezentacji danych w portalu webowym."""
+"""Wspólne funkcje pomocnicze portalu webowego do pobierania, formatowania i prezentacji danych.
+
+Łączy warstwę widoków przeglądarkowych z usługami z modułu ``admissions``: formatuje
+daty i odległości po polsku, tłumaczy błędy techniczne na przyjazne komunikaty,
+buduje listy ofert, zgłoszeń i statystyk pulpitu komisji oraz generuje strukturę menu
+bocznego dla poszczególnych ról użytkownika.
+"""
 from collections import Counter, defaultdict
 from datetime import date as calendar_date, datetime
 import io
@@ -44,6 +50,7 @@ MODES = [('S', 'Stacjonarne'), ('N', 'Niestacjonarne')]
 
 
 def fmt_dt(value):
+    """Formatuje datę z godziną w lokalnej strefie czasowej do postaci „DD.MM.RRRR, GG:MM”."""
     if not value:
         return '—'
     if isinstance(value, str):
@@ -52,6 +59,7 @@ def fmt_dt(value):
 
 
 def fmt_date(value):
+    """Formatuje samą datę kalendarzową do polskiego zapisu „DD.MM.RRRR”."""
     if not value:
         return '—'
     if isinstance(value, str):
@@ -60,6 +68,7 @@ def fmt_date(value):
 
 
 def fmt_km(value):
+    """Formatuje odległość w kilometrach z polskim przecinkiem dziesiętnym (np. „12,50 km”)."""
     if value is None:
         return '—'
     return f'{float(value):.2f}'.replace('.', ',') + ' km'
@@ -87,10 +96,12 @@ def error_text(exc):
 
 
 def status_tone(status):
+    """Mapuje kod statusu zgłoszenia na nazwę stylu kolorystycznego etykiety (chipa) w interfejsie."""
     return STATUS_TONES.get(status, 'muted')
 
 
 def make_qr_svg(text):
+    """Generuje wektorowy kod QR w formacie SVG (używany m.in. przy aktywacji weryfikacji 2FA/TOTP)."""
     if not text:
         return ''
     try:
@@ -114,6 +125,7 @@ def _decorate_offer(item):
 
 
 def catalog_offers(campaign, *, offer_ids=None, program_degree=None):
+    """Pobiera oferty kierunków dla wskazanej edycji i uzupełnia je o ilustracje oraz sformatowane terminy."""
     rows = api_views.catalog_rows_for_campaign(campaign, offer_ids=offer_ids, program_degree=program_degree)
     return [_decorate_offer(item) for item in rows]
 
@@ -150,6 +162,7 @@ def group_catalog(offers):
 
 
 def threshold_data(campaign, degree='I', mode=''):
+    """Zwraca zestawienie historycznych i bieżących progów punktowych dla wybranego stopnia i trybu studiów."""
     return api_views.thresholds_rows_for_campaign(campaign, degree=degree, mode=mode)
 
 
@@ -164,6 +177,7 @@ def _decorate_application(app, photo, has_pesel, *, include_preview=True):
 
 
 def filtered_applications(user, campaign, *, app_ids=None, status='', mode='', q=''):
+    """Buduje zapytanie o zgłoszenia z zachowaniem izolacji ról (kandydat widzi swoje, komisja — złożone)."""
     apps = Application.objects.order_by('-created_at', '-id')
     if not campaign or not user:
         return apps.none()
@@ -171,6 +185,7 @@ def filtered_applications(user, campaign, *, app_ids=None, status='', mode='', q
     if user.role == 'candidate':
         apps = apps.filter(candidate=user)
     else:
+        # Robocze szkice pozostają prywatne dla kandydata aż do momentu złożenia wniosku.
         apps = apps.exclude(status='draft')
     if app_ids is not None:
         apps = apps.filter(pk__in=app_ids)
@@ -315,10 +330,12 @@ def demo_accounts(campaign):
 
 
 def demo_password_value():
+    """Odczytuje wspólne hasło kont demonstracyjnych ze zmiennej środowiskowej lub konfiguracji przenośnej."""
     import os
     env_pw = os.environ.get('PK_DEMO_PASSWORD', '').strip()
     if env_pw:
         return env_pw
+    # W środowisku chmurowym nie sięgamy po lokalną konfigurację przenośną, jeśli hasło demo nie jest ustawione.
     if os.environ.get('PK_CLOUD', '').strip().lower() in ('1', 'true', 'yes'):
         return ''
     try:
@@ -378,8 +395,10 @@ def nav_sections_for_role(role, unread=0):
 
 
 def nav_for_role(role, unread=0):
+    """Zwraca spłaszczoną listę pozycji menu bocznego dla wskazanej roli użytkownika."""
     return [item for _, items in nav_sections_for_role(role, unread) for item in items]
 
 
 def faculty_list():
+    """Zwraca posortowaną alfabetycznie listę wydziałów PK wraz z ich kodami i kolorami wiodącymi."""
     return list(Faculty.objects.order_by('name').values('id', 'code', 'name', 'color'))

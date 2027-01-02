@@ -1,4 +1,9 @@
-"""Widok „Poznaj Kraków” z kartami miejsc, atrybucją zdjęć oraz kontekstową edycją CMS."""
+"""Podstrona przewodnika „Poznaj Kraków” z kartami miejsc, atrybucją zdjęć i kontekstową edycją CMS.
+
+Umożliwia administratorowi podgląd oraz bezpośrednią edycję wizualną panoramy, linków miejskich
+i listy krakowskich miejsc (w tym dodawanie, zmianę kolejności i wgrywanie zdjęć).
+Korzysta z banera PhotoHero (discover.py), okien edycji z cms_dialogs.py oraz bufora grafik z media.py.
+"""
 from copy import deepcopy
 from html import escape
 
@@ -15,6 +20,7 @@ from .widgets import MUTED, NAVY, box, button, card, chip, label
 
 
 def place_credit(place, fallback_credits):
+    """Buduje etykietę z autorem i licencją zdjęcia miejsca (z zapasowym odczytem metadanych wbudowanych)."""
     author = place.get('credit_author', '')
     lic = place.get('credit_license', '')
     src = place.get('credit_source', '')
@@ -47,6 +53,7 @@ class PlacePhoto(QWidget):
         self.setAccessibleName(f'Zdjęcie · {title}')
 
     def paintEvent(self, event):
+        """Rysuje zaokrąglone zdjęcie miejsca wypełniające całą ramkę bez zniekształcania proporcji."""
         painter = QPainter(self)
         painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         area = QRectF(self.rect())
@@ -109,6 +116,7 @@ def show_krakow(content, krakow_data=None, *, client=None, admin_host=None):
         height=260, accent='#147D69', client=client,
     )
     if hero_img == 'krakow/panorama.jpg' and not hero.photo.isNull():
+        # Domyślną panoramę kadrujemy tak, by wyeksponować linię Wawelu i Wisły zamiast pustego nieba.
         source = hero.photo
         sky_margin = round(source.height() * .18)
         hero.photo = source.copy(0, sky_margin, round(source.width() * .53), source.height() - sky_margin)

@@ -1,4 +1,10 @@
-"""Okna wyboru trybu pracy aplikacji desktopowej oraz łączenia z serwerem zespołu (LAN / HTTPS)."""
+"""Okna startowe aplikacji desktopowej: wybór trybu uruchomienia i łączenie z serwerem zespołu.
+
+Zanim otworzy się główny panel administratora (app.py), ten plik pyta użytkownika, czy chce
+pracować lokalnie, uruchomić serwer dla zespołu, czy połączyć się z istniejącym serwerem
+w sieci lokalnej (LAN + kod parowania) albo przez publiczny adres HTTPS (np. Cloudflare Tunnel).
+Wykorzystuje warstwę sieciową z modułu networking oraz asynchroniczne zadania z desktop/client.py.
+"""
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QDialog
 from .client import asynchronously
@@ -111,6 +117,7 @@ class TeamConnectionDialog(QDialog):
         except ValueError as error:
             self._failed(str(error))
             return
+        # Publiczne adresy HTTPS korzystają ze standardowej weryfikacji TLS, więc kod parowania LAN nie jest potrzebny.
         code = '' if kind == 'public_https' else self.code.text()
         self._start('Weryfikacja certyfikatu HTTPS serwera…')
         asynchronously(lambda: connect_server(address, code), self._connected, self._failed)

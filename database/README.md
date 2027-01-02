@@ -4,7 +4,7 @@
 - [Modele do narzędzia](MODELE.md): ER w DBML/Mermaid, UML klas, katalog atrybutów i referencyjny DDL 6NF.
 - [PostgreSQL i indeksy](POSTGRESQL-MECHANIZMY.md): rzeczywiste możliwości, różnice IOT/bitmap/reverse i próby mechanizmów.
 - [Administracja](ADMINISTRACJA.md): role, migracje, kopie, odtworzenie i kontrola integralności.
-- [Przykładowe zapytania](queries.sql) i [przykłady normalizacji](normalization_examples.sql).
+- [Przykładowe zapytania](queries.sql), [przykłady normalizacji](normalization_examples.sql) i [eksperyment indeksowania daty](benchmark_date.sql).
 - [DDL aktualnego schematu](schema.sql).
 - benchmark.py, query_rewrite.py i denormalization.py: trzy odrębne eksperymenty, pełne plany i wyniki przed/po.
 - normalization_cases.py: sprawdzenie rozkładów na rzeczywistych relacjach.

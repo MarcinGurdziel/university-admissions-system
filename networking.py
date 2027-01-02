@@ -1,4 +1,10 @@
-"""Wykrywanie serwerów zespołu w sieci LAN, parowanie z prywatnym urzędem CA HTTPS oraz obsługa tunelu Cloudflare."""
+"""Moduł sieciowy dla pracy zespołowej w sieci LAN oraz bezpiecznego udostępniania zdalnego.
+
+Odpowiada za automatyczne wykrywanie serwera Rekrutacji PK w sieci lokalnej, generowanie
+prywatnego urzędu certyfikacji (CA) i certyfikatów HTTPS, parowanie stanowisk za pomocą
+16-znakowego kodu lub pliku połączenia oraz uruchamianie publicznego tunelu Cloudflare.
+Łączy się z oknem uruchamiania w `start.py`, modułem `portable.py` oraz panelem desktopowym.
+"""
 from base64 import b32encode
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -47,6 +53,7 @@ def _primary_ipv4():
 
 
 def addresses():
+    """Zwraca posortowaną listę nazw hosta i adresów IP bieżącego komputera używanych w certyfikacie TLS."""
     names = {'localhost', '127.0.0.1', socket.gethostname()}
     primary = _primary_ipv4()
     if primary:
@@ -142,6 +149,7 @@ def prepare_tls(hosts=None):
 
 
 def connection_profile(host, port):
+    """Buduje słownik profilu połączenia HTTPS zawierający adres serwera, certyfikat CA i jego odcisk SHA-256."""
     pem = (DATA / 'tls/ca.pem').read_text('ascii')
     cert = x509.load_pem_x509_certificate(pem.encode('ascii'))
     return {'format': 'rekrutacja-pk-connection-v1', 'url': f'https://{host}:{int(port)}',
@@ -150,11 +158,13 @@ def connection_profile(host, port):
 
 
 def import_profile(path):
+    """Wczytuje, weryfikuje i zapisuje plik profilu połączenia otrzymany od administratora serwera."""
     value, cert = read_profile(path)
     return save_profile(value, cert)
 
 
 def read_profile(path):
+    """Odczytuje plik profilu połączenia HTTPS i sprawdza zgodność adresu, portu oraz odcisku certyfikatu CA."""
     path = Path(path)
     if path.stat().st_size > 65536:
         raise ValueError('Plik połączenia jest zbyt duży.')
@@ -182,6 +192,7 @@ def read_profile(path):
 
 
 def save_profile(value, cert):
+    """Zapisuje zweryfikowany profil połączenia i zaufany certyfikat CA w katalogu lokalnym klienta."""
     folder = DATA / 'client'
     folder.mkdir(parents=True, exist_ok=True)
     trust = folder / (value['fingerprint'] + '.pem')
@@ -212,6 +223,7 @@ def advertise_team_server(bind, api_port):
         advertised_port = f'{api_port:05d}'.encode('ascii')
 
         def respond():
+            """Odsyła aktualny port HTTPS serwera w odpowiedzi na poprawne zapytania broadcast UDP."""
             while not stop.is_set():
                 try:
                     packet, peer = listener.recvfrom(65535)
@@ -236,6 +248,7 @@ def advertise_team_server(bind, api_port):
 
 
 def discover_team_servers(target='255.255.255.255', timeout=1.2):
+    """Wyszukuje działające w sieci lokalnej serwery Rekrutacji PK przez rozgłoszenie UDP."""
     probe = DISCOVERY_PREFIX + secrets.token_hex(8).encode('ascii') + b' '
     found = set()
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client:
@@ -261,11 +274,13 @@ def _certificate_code(cert):
 
 
 def team_pairing_code():
+    """Zwraca czytelny, 16-znakowy kod parowania wyliczony z odcisku certyfikatu CA serwera."""
     code = _certificate_code(x509.load_pem_x509_certificate((DATA / 'tls/ca.pem').read_bytes()))
     return '-'.join(code[i:i + 4] for i in range(0, len(code), 4))
 
 
 def parse_team_address(value):
+    """Waliduje i rozbija wpisany przez użytkownika adres IPv4 serwera zespołu na host i numer portu."""
     value = value.strip()
     try:
         parsed = urlsplit(value if value.startswith('https://') else 'https://' + value)
@@ -310,6 +325,7 @@ def parse_server_target(value):
 
 
 def validate_public_url(value):
+    """Sprawdza, czy podany tekst jest poprawnym publicznym adresem HTTPS z nazwą domeny."""
     kind, host, port = parse_server_target(value)
     if kind != 'public_https':
         raise ValueError('Podaj publiczny adres HTTPS z nazwą domeny (np. https://nazwa.ts.net).')
@@ -336,6 +352,7 @@ def _public_server_file():
 
 
 def saved_public_server_url():
+    """Zwraca ostatnio zapisany publiczny adres HTTPS serwera (lub pusty napis, jeśli brak)."""
     path = _public_server_file()
     try:
         raw = path.read_text('utf-8').strip()
@@ -435,6 +452,7 @@ def connect_team_server(host, port, pairing_code=''):
 
 
 def reconnect_team_server():
+    """Próbuje automatycznie odnowić połączenie z ostatnio używanym serwerem LAN lub publicznym HTTPS."""
     try:
         value, _ = read_profile(DATA / 'client/connection.json')
         if value['institution'] == INSTITUTION_ID:
@@ -455,6 +473,7 @@ _TRYCLOUDFLARE_RE = re.compile(r'https://(?!api\.)[a-z0-9][a-z0-9-]+\.trycloudfl
 
 
 def find_cloudflared():
+    """Wyszukuje plik wykonywalny `cloudflared` w katalogu `vendor/cloudflared` lub w systemowym PATH."""
     for candidate in (HOME / 'vendor' / 'cloudflared' / 'cloudflared.exe',
                       HOME / 'vendor' / 'cloudflared' / 'cloudflared'):
         if candidate.is_file():
@@ -497,9 +516,11 @@ class CloudflareTunnel:
 
     @property
     def running(self):
+        """Informuje, czy proces tunelu Cloudflare nadal działa w tle."""
         return self.process is not None and self.process.poll() is None
 
     def start(self, timeout=45.0):
+        """Uruchamia szybki tunel Cloudflare, czeka na adres HTTPS i potwierdza propagację rekordu DNS."""
         binary = find_cloudflared()
         if not binary:
             raise RuntimeError(
@@ -521,6 +542,7 @@ class CloudflareTunnel:
         )
 
         def pump():
+            """Czyta logi procesu cloudflared w tle, zapisuje je na dysk i wychwytuje przydzielony adres tunelu."""
             lines = []
             try:
                 assert self.process and self.process.stdout
@@ -579,6 +601,7 @@ class CloudflareTunnel:
         return self.url
 
     def stop(self):
+        """Bezpiecznie zamyka proces tunelu Cloudflare i czyści zapamiętany adres."""
         proc = self.process
         self.process = None
         self.url = ''
@@ -592,6 +615,7 @@ class CloudflareTunnel:
 
 
 def register_csrf_origins(hosts, port, scheme='https'):
+    """Dopisuje bieżące hosty i port serwera do listy zaufanych źródeł CSRF w ustawieniach Django."""
     from django.conf import settings
     origins = list(getattr(settings, 'CSRF_TRUSTED_ORIGINS', []))
     for host in hosts:

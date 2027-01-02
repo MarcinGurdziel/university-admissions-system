@@ -1,4 +1,11 @@
-"""Transakcyjne przypadki użycia rekrutacji. Stała kolejność blokad: kampania → oferta → zgłoszenie."""
+"""Główna warstwa transakcyjnych usług biznesowych całego cyklu rekrutacji na Politechnice Krakowskiej.
+
+Plik spina wszystkie kluczowe procesy: składanie zgłoszeń przez kandydatów, weryfikację dokumentów
+i opłat przez komisję, publikowanie niezmiennych list rankingowych (z korektami jako nowymi wersjami),
+potwierdzanie miejsc, składanie ślubowania, operacje zbiorcze, przesuwanie zegara demo oraz zamykanie
+edycji. Aby zapobiec zakleszczeniom w bazie PostgreSQL, wszystkie transakcje zakładają blokady w stałej
+kolejności: kampania → oferta → zgłoszenie.
+"""
 from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
@@ -22,10 +29,12 @@ REAPPLICATION_STATUSES = frozenset({'waitlist', 'expired', 'withdrawn', 'rejecte
 
 
 def current_campaign():
+    """Zwraca najnowszą (bieżącą) edycję rekrutacji na podstawie daty startu i identyfikatora."""
     return Campaign.objects.order_by('-start', '-id').first()
 
 
 def submission_block_reason(offer):
+    """Zwraca czytelny powód blokady zapisów na ofertę albo pusty napis, jeśli przyjmowanie zgłoszeń trwa."""
     if offer.campaign.closed or offer.state != 'open':
         return 'Ten nabór został zakończony. Wybierz nową edycję rekrutacji.'
     now = offer.campaign.now()
@@ -43,6 +52,7 @@ def submission_block_reason(offer):
 
 
 def require_staff(user, admin=False):
+    """Weryfikuje, czy użytkownik należy do komisji rekrutacyjnej lub posiada uprawnienia administratora."""
     allowed = ['admin'] if admin else ['admin', 'commission']
     if not user or user.role not in allowed:
         raise PermissionDenied('Ta czynność wymaga uprawnień administratora.' if admin else 'Ta czynność wymaga uprawnień komisji.')
@@ -63,10 +73,12 @@ def audit(actor, action, entity, **details):
 
 
 def notify(user, title, message):
+    """Zapisuje proste powiadomienie dla użytkownika i (jeśli włączono pocztę) kolejkuje alert e-mail."""
     record_notifications([Notification(user=user, title=title, message=message)])
 
 
 def application_notice(app, title, message):
+    """Tworzy obiekt powiadomienia powiązanego z konkretnym zgłoszeniem (gotowy do zbiorczego zapisu)."""
     return Notification(
         user_id=app.candidate_id, title=title, message=message,
         destination=Notification.Destination.APPLICATION, target_application=app,
@@ -74,15 +86,18 @@ def application_notice(app, title, message):
 
 
 def notify_application(app, title, message):
+    """Zapisuje pojedyncze powiadomienie przypisane do zgłoszenia i kolejkuje opcjonalną wysyłkę e-mail."""
     record_notifications([application_notice(app, title, message)])
 
 
 def student_card_period(campaign):
+    """Wyznacza domyślny okres ważności podglądu legitymacji (1 października – 31 marca roku akademickiego)."""
     year = timezone.localtime(campaign.start).year
     return date(year, 10, 1), date(year + 1, 4, 1) - timedelta(days=1)
 
 
 def active_round(offer):
+    """Zwraca obecnie trwającą turę dla stopnia studiów wskazanej oferty (albo `None` w przerwie między turami)."""
     now = offer.campaign.now()
     if 'rounds' in getattr(offer.campaign, '_prefetched_objects_cache', {}):
         return next((r for r in offer.campaign.rounds.all() if r.degree == offer.degree and r.start <= now < r.end), None)
@@ -90,7 +105,7 @@ def active_round(offer):
 
 
 def next_application_round(app):
-    """Pierwsza późniejsza tura tego kierunku, w której zapisy trwają lub dopiero się rozpoczną."""
+    """Zwraca pierwszą późniejszą turę tego kierunku, w której kandydat może ponowić zgłoszenie."""
     offer = app.offer
     if app.status not in REAPPLICATION_STATUSES or offer.campaign.closed or offer.state != 'open':
         return None
@@ -99,6 +114,7 @@ def next_application_round(app):
 
 
 def check_open(offer, round_):
+    """Sprawdza, czy dla danej oferty i tury trwa okno przyjmowania zgłoszeń; w przeciwnym razie zgłasza błąd."""
     reason = submission_block_reason(offer)
     if reason:
         raise ValidationError(reason)
@@ -107,20 +123,24 @@ def check_open(offer, round_):
 
 
 def check_review_revision(app, expected_revision):
+    """Wykrywa optymistyczny konflikt wersji (gdy ktoś w międzyczasie zmienił zgłoszenie od otwarcia formularza)."""
     if expected_revision is not None and expected_revision != app.revision:
         raise ValidationError('Zgłoszenie zmieniło się od otwarcia okna. Zamknij je, odśwież widok i ponownie sprawdź dokumenty.')
 
 
 def check_round_number(round_, expected_round):
+    """Pilnuje, aby operacja (złożenie lub publikacja) dotyczyła tej samej tury, którą użytkownik widział na ekranie."""
     if expected_round is not None and (not round_ or round_.number != expected_round):
         raise ValidationError('Serwer przeszedł do innej tury. Odśwież widok przed ponowieniem operacji.')
 
 
 def current_photo(user_id):
+    """Zwraca najnowszą wersję zdjęcia profilowego kandydata (albo `None`, jeśli jeszcze go nie wgrał)."""
     return ProfilePhoto.objects.filter(user_id=user_id).first()
 
 
 def accept_photo(photo, actor):
+    """Zatwierdza zdjęcie profilowe kandydata (idempotentnie) i zapisuje zdarzenie w dzienniku audytu."""
     if not photo.approved_at:
         photo.approved_at = timezone.now()
         photo.approved_by = actor
@@ -130,6 +150,7 @@ def accept_photo(photo, actor):
 
 
 def check_photo_version(photo, data):
+    """Weryfikuje, czy komisja zatwierdza dokładnie tę wersję zdjęcia profilowego, którą obejrzała na ekranie."""
     if 'expected_photo_id' in data and data['expected_photo_id'] != (photo.pk if photo else None):
         raise ValidationError('Kandydat zmienił zdjęcie. Odśwież widok i obejrzyj nową wersję.')
 
@@ -204,6 +225,7 @@ def input_snapshot(app):
 
 @transaction.atomic
 def create_application(user, offer_id):
+    """Tworzy nowy szkic zgłoszenia na wskazaną ofertę (albo zwraca istniejące, jeśli kandydat już je założył)."""
     if user.role != 'candidate':
         raise PermissionDenied('Zgłoszenia składa kandydat.')
     offer = locked_offer(offer_id)
@@ -221,6 +243,7 @@ def create_application(user, offer_id):
 
 @transaction.atomic
 def save_draft(user, app_id, data):
+    """Zapisuje zmiany robocze w szkicu lub zgłoszeniu zwróconym do uzupełnienia (link do portfolio i premia)."""
     app = locked_application(app_id, user)
     check_open(app.offer, active_round(app.offer))
     if app.status not in ['draft', 'correction']:
@@ -262,6 +285,7 @@ def submit(user, app_id, expected_round=None):
         raise ValidationError('Ten kierunek wymaga portfolio lub linku do projektu.')
     if app.bonus_claimed and 'bonus' not in kinds:
         raise ValidationError('Do premii do 50 punktów wymagane jest potwierdzenie osiągnięcia.')
+    # Zapisujemy migawkę danych wejściowych i zerujemy poprzednie oceny komisji przy ponownym złożeniu po poprawce.
     app.input_snapshot = input_snapshot(app)
     app.round = round_
     app.submitted_at = timezone.now()
@@ -372,6 +396,7 @@ def calculate(app, *, profile_input=None):
 
 
 def publication_status(offer, round_, counts, publication=None):
+    """Wyznacza etap publikacji wyników dla oferty i bieżącej tury wraz z krótkim komunikatem dla komisji."""
     if offer.campaign.closed or offer.state != 'open':
         return 'closed', 'Nabór zakończony.'
     if not round_:
@@ -424,6 +449,7 @@ def publish(user, offer_id, reason='', correction=None, expected_round=None, rej
             raise ValidationError('Kolejność zgłoszeń podyplomowych nie podlega ręcznemu przestawianiu.')
         app.revision += 1
         app.save()
+    # Wolne miejsca w bieżącej turze to limit oferty pomniejszony o osoby, które potwierdziły miejsce w poprzednich turach.
     earlier = Application.objects.filter(offer=offer, status='confirmed').exclude(round=round_).count()
     available = max(0, offer.capacity - earlier)
     apps = list(Application.objects.select_for_update().filter(offer=offer, round=round_, status__in=['verified', 'qualified', 'waitlist', 'confirmed']))
@@ -558,6 +584,7 @@ def finalize(user, campaign_id):
         raise ValidationError('Uruchomienie kierunków rozstrzyga się po zakończeniu ostatnich tur.')
     if Application.objects.filter(offer__campaign=campaign, status__in=['submitted', 'correction', 'verified']).exists():
         raise ValidationError('Przed zamknięciem naboru rozpatrz zgłoszenia i opublikuj wymagane listy.')
+    # Wygaszamy niepotwierdzone miejsca po zamknięciu tury, zanim rozstrzygniemy, które kierunki osiągnęły minimum.
     Application.objects.filter(offer__campaign=campaign, status='qualified').update(status='expired')
     for offer in campaign.offers.select_for_update().select_related('program__faculty'):
         count = offer.applications.filter(status='confirmed').values('candidate_id').distinct().count()
@@ -588,6 +615,7 @@ def finalize(user, campaign_id):
 
 @transaction.atomic
 def approve_photo(user, app_id, approved, expected_revision=None, expected_photo_id=None):
+    """Pozwala komisji niezależnie zaakceptować zdjęcie profilowe kandydata po złożeniu zgłoszenia."""
     app = locked_application(app_id, user, staff=True)
     check_review_revision(app, expected_revision)
     if app.sworn_at:
@@ -605,6 +633,7 @@ def approve_photo(user, app_id, approved, expected_revision=None, expected_photo
 
 
 def oath_problem(app, photo, has_pesel):
+    """Zwraca opis brakującego warunku do złożenia ślubowania albo pusty napis, gdy kandydat może je złożyć."""
     if not app.offer.campaign.closed or app.offer.state != 'launched' or app.status != 'confirmed':
         return 'Ślubowanie jest dostępne po końcu wszystkich tur, dla potwierdzonego miejsca na uruchomionym kierunku.'
     if not has_pesel:
@@ -635,10 +664,10 @@ def take_oath(user, app_id, accepted):
     return app
 
 
-@transaction.atomic
 def ranking_preview(user, offer_id):
+    """Wyznacza podgląd rankingu oferty dla komisji bez tworzenia publikacji i bez modyfikacji zgłoszeń."""
     require_staff(user)
-    offer = locked_offer(offer_id)
+    offer = Offer.objects.select_related('campaign', 'program', 'program__faculty').get(pk=offer_id)
     round_ = active_round(offer) or offer.campaign.rounds.filter(degree=offer.degree).order_by('-number').first()
     earlier = offer.applications.filter(status='confirmed').exclude(round=round_).count()
     available = max(0, offer.capacity - earlier)
@@ -678,6 +707,7 @@ def batch_operation(user, operation, identifiers, data, preview=False):
             or any(type(i) is not int or not 0 < i < 2**63 for i in identifiers)):
         raise ValidationError(f'Wybierz od 1 do {BATCH_OPERATION_LIMIT} pozycji.')
     results = []
+    # Każda pozycja działa w osobnym punkcie zapisu (savepoint), więc błąd jednego zgłoszenia nie cofa pozostałych.
     with transaction.atomic():
         for ident in sorted(set(identifiers)):
             subject = 'Zgłoszenie niedostępne' if operation != 'publish' else 'Oferta niedostępna'
@@ -718,6 +748,7 @@ def batch_operation(user, operation, identifiers, data, preview=False):
                 if isinstance(error, ObjectDoesNotExist):
                     detail = 'Pozycja jest już niedostępna. Odśwież listę.'
                 results.append({'id': ident, 'subject': subject, 'ok': False, 'message': ' '.join(map(str, detail)) if isinstance(detail, list) else str(detail)})
+        # W trybie podglądu (`preview=True`) wycofujemy całą transakcję, zwracając tylko raport co by się udało.
         if preview:
             transaction.set_rollback(True)
     return {'preview': preview, 'results': results, 'success': sum(r['ok'] for r in results)}

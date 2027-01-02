@@ -1,4 +1,9 @@
-"""Współdzielone treści redakcyjne: opisy kierunków, przewodnik po Krakowie, slajdy i linki uczelniane."""
+"""Wspólne treści redakcyjne przewodnika kandydata: opisy kierunków, życie na PK, Kraków i slajdy pulpitu.
+
+Plik dostarcza domyślny zestaw tekstów, kafelków, zdjęć oraz linków uczelnianych używanych bez
+wymagania połączenia z bazą danych. Korzysta z niego zarówno panel CMS (`admissions/editorial.py`),
+jak i portal webowy oraz aplikacja desktopowa jako punktu wyjścia przed ewentualnymi zmianami administratora.
+"""
 from functools import lru_cache
 import json
 from pathlib import Path
@@ -126,6 +131,7 @@ PROGRAMME_STORIES = {
         'Producenci taboru, eksploatacja, diagnostyka oraz organizacja utrzymania.'),
 }
 
+# Katalog wbudowanych zdjęć wydziałów i kampusu wraz z podpisem autora i linkiem źródłowym.
 IMAGES = {
     'kampus-pk.jpg': ('Budynek główny PK • Politechnika Krakowska, CC0 1.0',
                       'https://commons.wikimedia.org/wiki/File:Budynek_siedziby_Politechniki_Krakowskiej.jpg'),
@@ -147,12 +153,14 @@ IMAGES = {
                      'https://commons.wikimedia.org/wiki/File:Robot_arm_works_on_a_small_component_in_a_lab_setting.jpg'),
 }
 
+# Domyślne przypisanie fotografii z katalogu `assets/` do kodów wydziałów.
 FACULTY_IMAGES = {
     'WA': 'makieta.jpg', 'WIiM': 'pracownia-komputerowa.jpg', 'WIEiK': 'elektronika.jpg',
     'WILiT': 'most.jpg', 'WIMiF': 'materialy.jpg', 'WIŚiE': 'energia.jpg',
     'WIiTCh': 'laboratorium.jpg', 'WM': 'robotyka.jpg',
 }
 
+# Kafelki informacyjne wyświetlane w sekcjach „Życie na PK”, „Odkryj PK” oraz „Poznaj Kraków”.
 CAMPUS_CARDS = [
     ('Gdzie uczymy się w Krakowie?', 'Zobacz kampusy przy Warszawskiej, w Czyżynach oraz przy Lea i Podchorążych. Mapa pomoże Ci znaleźć budynki i sprawdzić trasę dojazdu.', 'Mapa kampusów', CAMPUS_MAP),
     ('Akademiki i codzienne sprawy', 'Sprawdź położenie domów studenckich, zasady zakwaterowania oraz kontakty do administracji.', 'Zobacz akademiki', 'https://akademiki.pk.edu.pl/'),
@@ -208,6 +216,7 @@ BRAND_COLORS = {'facebook': '#1861CA', 'instagram': '#99448B', 'spotify': '#137C
 
 
 def assets_root():
+    """Zwraca katalog z wbudowanymi grafikami aplikacji (uwzględniając tryb przenośny desktop)."""
     try:
         from portable import ROOT as PORTABLE_ROOT
         return PORTABLE_ROOT / 'assets'
@@ -217,11 +226,12 @@ def assets_root():
 
 @lru_cache(maxsize=1)
 def krakow_credits():
+    """Wczytuje i buforuje w pamięci plik JSON z metadanymi autorstwa oraz licencji zdjęć Krakowa."""
     return json.loads((assets_root() / 'krakow' / 'credits.json').read_text(encoding='utf-8'))
 
 
 def dashboard_slides():
-    """Zwraca listę domyślnych slajdów karuzeli na pulpicie wraz z metadanymi autorstwa zdjęć."""
+    """Zwraca listę domyślnych slajdów karuzeli na pulpicie wraz z podpisami autorów zdjęć."""
     root = assets_root()
     slides = (CAMPAIGN_SLIDE, *BASE_SLIDES) if (root / CAMPAIGN_SLIDE[0]).is_file() else BASE_SLIDES
     credits = krakow_credits()

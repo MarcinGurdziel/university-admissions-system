@@ -1,4 +1,10 @@
-"""Wspólny punkt wejścia dla uruchomienia ze źródeł oraz przenośnej aplikacji Windows."""
+"""Główny punkt uruchomieniowy systemu Rekrutacja PK (zarówno ze źródeł, jak i z pakietu .exe).
+
+Odpowiada za wybór trybu pracy aplikacji: uruchomienie pełnego okna desktopowego (PySide6/Qt)
+z lokalną bazą PostgreSQL lub jako serwer zespołu w sieci LAN, start samodzielnego portalu
+webowego (`--web`), wykonywanie testów, eksportu modelu bazy, benchmarków oraz odtwarzania
+kopii zapasowych (`--restore`). Łączy `portable.py`, `networking.py`, `backups.py` i `desktop/`.
+"""
 import atexit
 from pathlib import Path
 import subprocess
@@ -16,6 +22,7 @@ def own_command(*args):
 
 def main():
     """Obsługuje tryby wiersza poleceń (serwer HTTP/HTTPS, testy, kopie, eksport) oraz okno desktopowe Qt."""
+    # Gałąź 1: tryby wiersza poleceń (diagnostyka połączenia, serwer HTTPS/HTTP, portal webowy, testy i narzędzia bazy).
     port_file = Path(sys.argv[sys.argv.index('--port-file') + 1]) if '--port-file' in sys.argv else None
     if '--check-connection' in sys.argv:
         from networking import import_profile
@@ -132,7 +139,7 @@ def main():
         finally:
             stop_database()
         return
-    # Tryb aplikacji desktopowej PySide6 z blokadą pojedynczej instancji (QLockFile).
+    # Gałąź 2: tryb aplikacji desktopowej PySide6 z blokadą pojedynczej instancji (QLockFile).
     # Ustawienie własnego AppUserModelID przed utworzeniem QApplication wymusza ikonę PK na pasku zadań Windows zamiast ikony Pythona.
     if sys.platform == 'win32':
         try:
@@ -199,6 +206,7 @@ def main():
     )
     state = {'process': process, 'started': time.monotonic(), 'window': None, 'port': None}
     def cleanup():
+        """Zamyka podproces serwera, zatrzymuje lokalny PostgreSQL i zwalnia plik blokady przy wyjściu."""
         p = state['process']
         if p and p.poll() is None:
             p.terminate()
@@ -217,6 +225,7 @@ def main():
     atexit.register(cleanup)
     timer = QTimer()
     def poll():
+        """Sprawdza cyklicznie gotowość lokalnego serwera (/api/health) i po starcie otwiera główne okno."""
         p = state['process']
         if time.monotonic() - state['started'] > 120:
             timer.stop()

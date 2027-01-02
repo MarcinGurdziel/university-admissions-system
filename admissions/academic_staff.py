@@ -1,9 +1,15 @@
-"""Fikcyjne sylwetki dydaktyczne dla trybu offline w przewodniku kandydata.
+"""Katalog fikcyjnych sylwetek wykładowców prezentowanych kandydatom w przewodniku po uczelni.
+
+Plik dostarcza domyślny, wbudowany zestaw opisów prowadzących dla wszystkich wydziałów PK
+na potrzeby trybu demonstracyjnego oraz pracy bez połączenia z zewnętrznym systemem POL-on/RAD-on.
+Jeśli administrator zmieni sylwetki w panelu redakcyjnym (`admissions/editorial.py`), funkcja
+`catalog()` automatycznie zwróci zaktualizowaną wersję z CMS.
 
 Żaden wpis nie reprezentuje rzeczywistego pracownika PK ani danych zaimportowanych z systemu POL-on.
 """
 from .catalog_data import FACULTIES
 
+# Adresy zewnętrznego repozytorium nauki RAD-on udostępniane w metadanych katalogu.
 RADON_URL = 'https://radon.nauka.gov.pl/'
 RADON_API_URL = 'https://radon.nauka.gov.pl/pomoc/knowledge-base/katalog-udostepnianych-danych-api/'
 
@@ -104,7 +110,7 @@ PROFILES = [
 
 
 def default_catalog():
-    """Buduje domyślny katalog ilustracyjnych sylwetek wykładowców bez dostępu do bazy."""
+    """Buduje domyślny katalog ilustracyjnych sylwetek wykładowców bez korzystania z bazy danych."""
     people = []
     for index, row in enumerate(PROFILES):
         ident, faculty, name, focus, course, program, semester, bio, exercise, themes, kind, work, quote = row
@@ -126,12 +132,13 @@ def default_catalog():
 
 
 def catalog():
-    """Zwraca katalog wykładowców z uwzględnieniem nadpisań CMS (lub domyślny w trybie bez Django)."""
+    """Zwraca listę wykładowców widoczną dla kandydata (z uwzględnieniem zmian z CMS lub wersję domyślną)."""
     try:
         from django.conf import settings
         if settings.configured:
             from .editorial import get_lecturers
             return get_lecturers()
     except Exception:
+        # Gdy moduł jest importowany poza uruchomionym serwerem Django (np. w kliencie offline), zwracamy bazę domyślną.
         pass
     return default_catalog()

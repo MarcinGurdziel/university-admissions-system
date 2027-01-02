@@ -1,7 +1,16 @@
-"""Opracowane nazwy wydziałów i kierunków PK; zasady rekrutacji, terminy i limity są właściwe dla tego projektu."""
+"""Słownik bazowy wydziałów, kierunków studiów, kwalifikacji technika oraz przedmiotów maturalnych PK.
+
+Plik stanowi punkt wyjścia przy zakładaniu nowej bazy danych (`seed_demo.py`) oraz udostępnia
+wspólną listę wydziałów i kierunków dla treści redakcyjnych (`content.py`, `academic_staff.py`, `editorial.py`).
+Zawiera opracowane nazwy wydziałów i kierunków PK, natomiast zasady rekrutacji, terminy i limity są właściwe dla projektu.
+"""
+
+# Materiały źródłowe wykorzystane przy opracowaniu słownika kierunków.
 INFORMATOR = 'Informator PK 2027/28, s. 5–7 (plik dostarczony przez zespół)'
 DEGREES_SOURCE = 'https://rekrutacja.pk.edu.pl/liczba-miejsc-na-pierwszym-roku-stacjonarnych-i-niestacjonarnych-studiow-i-i-ii-stopnia/'
 PG_SOURCE = 'https://pk.edu.pl/kandydat/studia-podyplomowe/studia-podyplomowe-oferta/'
+
+# Lista wydziałów PK: (kod skrócony, pełna nazwa, kolor przewodni w interfejsie).
 FACULTIES = [
     ('WA', 'Wydział Architektury', '#009EE3'),
     ('WIiM', 'Wydział Informatyki i Matematyki', '#77A43F'),
@@ -32,6 +41,7 @@ PROGRAMS = {
     'WM': [('Mechanika i budowa maszyn', 'SN', 'SN', 'Projektuj mechanizmy i maszyny. Łącz modelowanie, wytwarzanie i praktykę inżynierską.'),
            ('Informatyka stosowana', 'S', 'S', 'Rozwijaj oprogramowanie do zastosowań inżynierskich, obliczeń i sterowania.')],
 }
+# Przykładowe kierunki studiów podyplomowych przypisane po jednym do każdego wydziału.
 POSTGRADUATE = {
     'WA': 'Building Information Modelling (BIM) – technologie cyfrowe w projektowaniu architektoniczno-budowlanym',
     'WIiM': 'Analiza danych i uczenie maszynowe',  # Przykładowa oferta projektowa; nie stanowi oficjalnej oferty PK.
@@ -45,10 +55,11 @@ POSTGRADUATE = {
 
 
 def technicians(names):
-    """Rozwija listę specjalności rozdzielonych znakiem `|` do pełnych nazw kwalifikacji technika."""
+    """Zamienia skróconą listę specjalności (oddzielonych znakiem `|`) na pełne nazwy zawodów technika."""
     return ['technik ' + n.strip() for n in names.split('|')]
 
 
+# Kwalifikacje zawodowe technika premiowane przy rekrutacji na wybrane kierunki I stopnia.
 PROFESSIONS = {
     'Architektura krajobrazu': technicians('architektury krajobrazu'),
     'Elektrotechnika i automatyka': technicians('automatyk|elektroenergetyk transportu szynowego|elektronik|elektroniki i informatyki medycznej|elektryk|energetyk|mechatronik|szerokopasmowej komunikacji elektronicznej|teleinformatyk|telekomunikacji'),

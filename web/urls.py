@@ -1,4 +1,9 @@
-"""Konfiguracja tras URL portalu webowego (widoki publiczne, panel kandydata, panel komisji oraz prywatne pliki)."""
+"""Mapa adresów URL portalu webowego Rekrutacji PK.
+
+Łączy ścieżki widoczne w przeglądarce z odpowiednimi funkcjami widoków: częścią publiczną
+i logowaniem, panelem kandydata, panelem komisji rekrutacyjnej, czatem wsparcia,
+synchronizacją w tle oraz bezpiecznym pobieraniem prywatnych dokumentów.
+"""
 from django.urls import path
 from . import views_candidate, views_commission, views_files, views_public, views_support, views_sync
 

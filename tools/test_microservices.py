@@ -182,7 +182,7 @@ class StubAdmissionsCoreApp:
                 return self._json(start_response, 200, {'id': 7})
             return self._json(start_response, 200, {'ok': True})
         if path in (
-            '/rejestracja', '/harmonogram', '/profil', '/zgloszenia', '/zgloszenia/7', '/akademiki', '/powiadomienia',
+            '/rejestracja', '/wyloguj', '/harmonogram', '/profil', '/zgloszenia', '/zgloszenia/7', '/akademiki', '/powiadomienia',
             '/faq', '/faq/wiadomosci', '/komisja/pulpit', '/komisja/rozmowy',
         ):
             has_cookie = 'pk_session=' in environ.get('HTTP_COOKIE', '')
@@ -310,6 +310,12 @@ class MicroservicesIntegrationTests(unittest.TestCase):
         self.assertEqual(prof.status_code, 200)
         self.assertEqual(prof.headers.get('X-Upstream-Service'), 'pk-admissions-core')
         self.assertIn('session=True', prof.text)
+
+        # Wylogowanie z klienta WWW działa pod dedykowaną trasą /client/wyloguj (nie koliduje z CSRF Django na /wyloguj).
+        logged_out = sess.post(f'{self.gw_url}/client/wyloguj', data={'csrf': csrf}, allow_redirects=False, timeout=5)
+        self.assertEqual(logged_out.status_code, 302)
+        self.assertEqual(logged_out.headers.get('X-Upstream-Service'), 'pk-web-client')
+        self.assertFalse(sess.cookies.get('pk_session'))
 
         # Logowanie komisji przekierowuje bezpośrednio na /komisja/pulpit (rdzeń Strangler-Fig).
         comm_sess = requests.Session()
@@ -474,7 +480,7 @@ class MicroservicesIntegrationTests(unittest.TestCase):
     def test_07_strangler_fig_routing_and_packaging_integrity(self):
         # Trasy Strangler-Fig kierowane są do pk-admissions-core, a zmigrowany portal do pk-web-client.
         for core_path in (
-            '/rejestracja', '/harmonogram', '/profil', '/zgloszenia', '/zgloszenia/7', '/akademiki', '/powiadomienia',
+            '/rejestracja', '/wyloguj', '/harmonogram', '/profil', '/zgloszenia', '/zgloszenia/7', '/akademiki', '/powiadomienia',
             '/faq', '/faq/wiadomosci', '/komisja/pulpit', '/komisja/rozmowy',
         ):
             r = requests.get(f'{self.gw_url}{core_path}', timeout=5)
@@ -509,6 +515,8 @@ class MicroservicesIntegrationTests(unittest.TestCase):
             'architecture/ARCHITEKTURA-MIKROSERWISY.md',
             'architecture/CYKL-ZYCIA-I-TESTOWANIE.md',
             'architecture/KONTEKST-BIZNESOWY-I-RYZYKA.md',
+            'web/static/web/vendor/alpine.min.js',
+            'web/static/web/vendor/htmx.min.js',
         ):
             self.assertIn(required, rels, f'Missing from package_source.py export: {required}')
         self.assertFalse(any(p.startswith('runtime/') or p.startswith('.env.tenant-') for p in rels))

@@ -1,4 +1,9 @@
-"""Wektorowe odpowiedniki SVG natywnych ikon Qt, wstęgi wydziałów, symboli kierunków oraz ilustracji."""
+"""Znaczniki szablonów Django generujące wektorowe ikony SVG oraz elementy graficzne PK.
+
+Dostarcza spójne z aplikacją desktopową (Qt) ikony nawigacji bocznej, ozdobną wstęgę
+kolorów wydziałowych, symbole kierunków studiów oraz ilustrację osiedla studenckiego.
+Wykorzystywany w szablonach HTML portalu oraz w widoku wykładowców (``web/views_public.py``).
+"""
 import re
 
 from django import template
@@ -6,11 +11,13 @@ from django.utils.safestring import mark_safe
 
 register = template.Library()
 
+# Kolory dekoracyjnej wstęgi wydziałowej Politechniki Krakowskiej.
 RIBBON_COLORS = [
     '#65A52D', '#009548', '#FF7900', '#E76722', '#0075AC', '#00B5E8',
     '#00A992', '#003571', '#79479B', '#CD007B', '#EF008D',
 ]
 
+# Przypisanie symboli graficznych do wydziałów oraz wybranych kierunków studiów.
 FACULTY_MARKS = {
     'WA': 'building', 'WIiM': 'code', 'WIEiK': 'chip', 'WILiT': 'bridge',
     'WIMiF': 'lattice', 'WIŚiE': 'energy', 'WIiTCh': 'flask', 'WM': 'mechanism',
@@ -143,6 +150,7 @@ def faculty_marks_svg_map():
 def programme_mark(name='', faculty='', color='#003571', compact=False):
     """Renderuje graficzny znak kierunku lub wydziału w kolorze wiodącym danego wydziału."""
     kind = PROGRAMME_MARKS.get(name, FACULTY_MARKS.get(faculty, 'geometry'))
+    # Ochrona przed wstrzyknięciem nieprawidłowej wartości CSS w atrybucie style.
     if not re.fullmatch(r'#[0-9a-fA-F]{6}', color or ''):
         color = '#003571'
     w, h = (44, 34) if compact else (78, 58)
@@ -157,6 +165,7 @@ def programme_mark(name='', faculty='', color='#003571', compact=False):
 
 @register.simple_tag
 def residence_illustration():
+    """Renderuje dekoracyjną ilustrację SVG budynków mieszkalnych na kartach zakładki Akademiki."""
     return mark_safe(
         '<svg width="116" height="78" viewBox="0 0 126 84" aria-hidden="true" style="flex-shrink:0;">'
         '<circle cx="94" cy="32" r="27" fill="#CFE9EA"/>'

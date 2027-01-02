@@ -1,4 +1,9 @@
-"""Nakładka animowanego przejścia między podstronami w QStackedWidget."""
+"""Nakładka płynnego przejścia wizualnego podczas przełączania zakładek w głównym oknie aplikacji.
+
+Przechwytuje zrzut starej i nowej podstrony, a następnie płynnie odsłania nowy widok,
+eliminując migotanie podczas przebudowy układu. Współpracuje z metodą navigate() w desktop/app.py
+i respektuje motyw jasny/ciemny z desktop/theme.py.
+"""
 from math import ceil
 
 from PySide6.QtCore import QCoreApplication, QEasingCurve, QEvent, QRectF, Qt, QVariantAnimation
@@ -27,6 +32,7 @@ class PageTransition(QWidget):
 
     @staticmethod
     def capture(widget):
+        """Wykonuje ostro przeskalowany (HiDPI) zrzut ekranowy podanego widżetu do pamięci podręcznej."""
         scale = widget.devicePixelRatioF()
         frame = QPixmap(ceil(widget.width() * scale), ceil(widget.height() * scale))
         frame.setDevicePixelRatio(scale)
@@ -35,6 +41,7 @@ class PageTransition(QWidget):
         return frame
 
     def cover(self, previous):
+        """Przykrywa stos stron zrzutem poprzedniego widoku tuż przed podmianą zawartości."""
         self.outgoing = self.capture(self if self.isVisible() else previous)
         self.animation.stop()
         self.incoming = None
@@ -45,26 +52,31 @@ class PageTransition(QWidget):
         self.update()
 
     def reveal(self, page):
+        """Przechwytuje nowo zbudowaną podstronę i uruchamia krótką animację jej odsłaniania."""
         # Obszar przewijania może mieć jeszcze zakolejkowane przeliczenia układu po wyświetleniu strony.
         QCoreApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
         self.incoming = self.capture(page)
         self.animation.start()
 
     def set_progress(self, value):
+        """Aktualizuje postęp odsłaniania nowej strony (0.0–1.0) i odświeża nakładkę."""
         self.progress = value
         self.update()
 
     def finish(self):
+        """Natychmiast kończy animację, ukrywa nakładkę i zwalnia buforowane zrzuty stron."""
         self.animation.stop()
         self.hide()
         self.outgoing = self.incoming = None
 
     def eventFilter(self, watched, event):
+        """Dopasowuje rozmiar nakładki, gdy użytkownik zmieni wymiary okna w trakcie przejścia."""
         if watched is self.parentWidget() and event.type() == QEvent.Type.Resize:
             self.setGeometry(watched.rect())
         return super().eventFilter(watched, event)
 
     def paintEvent(self, event):
+        """Rysuje starą stronę w tle oraz stopniowo odsłaniany fragment nowej strony."""
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         area = QRectF(self.rect())

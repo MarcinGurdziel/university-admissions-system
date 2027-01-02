@@ -10,7 +10,7 @@ pk_owner jest właścicielem schematu i stosuje migracje. pk_app obsługuje API.
 
 Wersja źródłowa: python start.py --setup, potem python start.py. Pakiet Windows: Uruchom.bat albo RekrutacjaPK.exe. Pierwszy start uruchamia lokalny klaster i migracje. Do pracy LAN wybierz „Serwer dla zespołu”, a na stacji „Połącz z serwerem”; szczegóły opisuje KLIENT-SERWER.md.
 
-Przed aktualizacją zamknij użytkowników, wykonaj kopię, zachowaj poprzednie wydanie i sprawdź aktualizację na kopii. Migracja 0011 wykonuje dwukierunkowe porównanie kontaktów; niezgodność wycofuje całą transakcję. Odtworzenie starej kopii nie jest cofnięciem plików programu; po uruchomieniu nowej wersji zostaną zastosowane jej migracje.
+Przed aktualizacją zamknij użytkowników, wykonaj kopię, zachowaj poprzednie wydanie i sprawdź aktualizację na kopii. Migracja `0011` wykonuje dwukierunkowe porównanie kontaktów (niezgodność wycofuje transakcję), `0012` dodaje cele powiadomień i `admissions_supportmessage`, a `0013` pole preferencji motywu `admissions_user.theme`. Odtworzenie starej kopii nie jest cofnięciem plików programu; po uruchomieniu nowej wersji zostaną zastosowane jej migracje.
 
 Eksport modelu: python start.py --export-model po zamknięciu aplikacji tej instancji. Wynik w runtime/models zawiera metadane, nie dane osobowe. Polecenie stosuje aktualne migracje i sprawdza wszystkie rekonstrukcje.
 

@@ -1,4 +1,10 @@
-"""Karta wdrożeniowa po przyjęciu na studia z linkami do planu zajęć, aktywacji konta PK, Delty i Adapciaka."""
+"""Karta wdrożeniowa po przyjęciu na studia: linki do planu zajęć, aktywacji konta PK, Delty i Adapciaka.
+
+Obecnie z aplikacji desktopowej loguje się wyłącznie administrator (kandydaci widzą instrukcje
+wdrożeniowe w portalu webowym w przeglądarce), a niniejszy moduł pozostaje w kodzie dla zachowania
+kompatybilności testów GUI oraz spójności z dokumentacją projektu. Korzysta ze stałych linków
+z modułu admissions.campus oraz kontrolek z desktop/widgets.py i desktop/discover.py.
+"""
 from admissions.campus import ACCOUNTS, ADAPCIAK, DELTA, DEPARTMENT_PLANS, SCHEDULES
 from .discover import website
 from .widgets import MUTED, NAVY, box, card, chip, label

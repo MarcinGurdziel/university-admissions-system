@@ -1,4 +1,10 @@
-"""Zapisywanie powiadomień wraz z kolejką wysyłki e-mail oraz jej asynchroniczne przetwarzanie na serwerze."""
+"""Kolejka powiadomień wewnętrznych i asynchroniczna wysyłka krótkich alertów e-mail do kandydatów.
+
+Plik dba o to, aby każde powiadomienie (o weryfikacji, wynikach, akademiku czy odpowiedzi komisji)
+zostało najpierw bezpiecznie zapisane w bazie danych, a dopiero potem wysłane w tle przez SMTP —
+dzięki czemu awaria poczty nie blokuje pracy użytkownika. Ze względów prywatności w treści e-maila
+wysyłana jest wyłącznie informacja o nowym komunikacie bez wrażliwych szczegółów zgłoszenia.
+"""
 from contextlib import contextmanager
 from datetime import timedelta
 import logging
@@ -17,9 +23,10 @@ MAX_ATTEMPTS = 5
 
 @transaction.atomic
 def record_notifications(notifications):
-    """Zapisuje zbiorczo powiadomienia w aplikacji i kolejkuje ich kopie e-mail dla aktywnych odbiorców."""
+    """Zapisuje zbiorczo powiadomienia w aplikacji i dodaje zlecenia wysyłki e-mail dla chętnych kandydatów."""
     rows = Notification.objects.bulk_create(notifications, batch_size=250)
     if settings.PK_MAIL_ENABLED and rows:
+        # Kopie e-mail trafiają wyłącznie do aktywnych kont, które w profilu podały adres do powiadomień.
         addresses = dict(CandidateContact.objects.filter(user_id__in={n.user_id for n in rows}, user__is_active=True)
                          .exclude(notification_email='').values_list('user_id', 'notification_email'))
         EmailDelivery.objects.bulk_create([
@@ -29,7 +36,8 @@ def record_notifications(notifications):
 
 @transaction.atomic
 def deliver_next():
-    """Pobiera jedno oczekujące zlecenie (`SKIP LOCKED`), sprawdza zgodę odbiorcy i wysyła z ponowieniem wykładniczym."""
+    """Pobiera jedno gotowe zlecenie z kolejki e-mail, weryfikuje aktualną zgodę odbiorcy i wysyła wiadomość."""
+    # `skip_locked=True` pozwala bezpiecznie przetwarzać kolejkę bez blokowania innych procesów serwera.
     delivery = (EmailDelivery.objects.select_for_update(skip_locked=True, of=('self',))
                 .select_related('notification')
                 .filter(state=EmailDelivery.State.PENDING, available_at__lte=timezone.now())
@@ -37,6 +45,7 @@ def deliver_next():
     if not delivery:
         return False
     notice = delivery.notification
+    # Przed samą wysyłką upewniamy się, że kandydat w międzyczasie nie usunął lub nie zmienił adresu powiadomień.
     still_requested = CandidateContact.objects.filter(
         user_id=notice.user_id, user__is_active=True, notification_email=delivery.recipient
     ).exists()
@@ -57,6 +66,7 @@ def deliver_next():
             if delivery.attempts >= MAX_ATTEMPTS:
                 delivery.state = EmailDelivery.State.FAILED
             else:
+                # Wykładnicze opóźnienie ponowień (30 s, 60 s, 120 s, 240 s) chroni serwer pocztowy przed zalaniem.
                 delay = 30 * 2 ** (delivery.attempts - 1)
                 delivery.available_at = timezone.now() + timedelta(seconds=delay)
         else:

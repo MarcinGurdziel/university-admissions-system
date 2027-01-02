@@ -1,4 +1,10 @@
-"""Zarządzanie prywatnym klastrem PostgreSQL bez instalatora, usługi systemowej ani uprawnień administratora."""
+"""Zarządzanie lokalnym, przenośnym klastrem bazy danych PostgreSQL dla wersji desktopowej.
+
+Odpowiada za automatyczne przygotowanie bazy danych w katalogu `runtime/` (bez instalatora
+i uprawnień administratora), losowanie bezpiecznych haseł, uruchamianie i zatrzymywanie
+PostgreSQL oraz rozdzielenie uprawnień między rolą właściciela (`pk_owner`, używaną tylko
+do migracji) a rolą aplikacyjną (`pk_app`). Współpracuje z `start.py`, `backups.py` i `networking.py`.
+"""
 import json
 import os
 from pathlib import Path
@@ -27,6 +33,7 @@ def _pg_env():
 
 
 def command(args, **kwargs):
+    """Uruchamia polecenie zewnętrzne PostgreSQL ze skorygowaną zmienną PATH i ukrytym oknem konsoli."""
     kwargs.setdefault('input', '')
     kwargs.setdefault('env', _pg_env())
     return subprocess.run([str(a) for a in args], check=True, capture_output=True,
@@ -34,6 +41,7 @@ def command(args, **kwargs):
 
 
 def free_port(preferred, bind='127.0.0.1'):
+    """Zwraca preferowany port TCP, jeśli jest wolny, albo losowy wolny port przydzielony przez system."""
     with socket.socket() as s:
         try:
             s.bind((bind, preferred))
@@ -43,6 +51,7 @@ def free_port(preferred, bind='127.0.0.1'):
 
 
 def report_bound_port(path, port):
+    """Atomowo zapisuje numer faktycznie zajętego portu serwera do pliku tymczasowego dla launchera GUI."""
     if path is not None:
         pending = path.with_suffix('.tmp')
         pending.write_text(str(port), encoding='ascii')
@@ -165,6 +174,7 @@ def initialize():
     call_command('migrate', interactive=False, verbosity=0)
     # Zapis --password=wartość działa także dla hasła zaczynającego się od myślnika.
     call_command('seed_demo', f"--password={cfg['demo_password']}", verbosity=0)
+    # Nadanie roli pk_app minimalnych niezbędnych uprawnień oraz zablokowanie modyfikacji tabel audytowych i publikacji.
     with connection.cursor() as cursor:
         from psycopg import sql
         cursor.execute(sql.SQL('GRANT CONNECT ON DATABASE {} TO pk_app').format(sql.Identifier(os.environ['PK_DB_NAME'])))

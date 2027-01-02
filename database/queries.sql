@@ -50,7 +50,7 @@ SELECT id FROM admissions_application WHERE input_snapshot @> '{"diploma":"inży
 -- Q10: zgodność utrzymywanej projekcji z danymi źródłowymi — wynik powinien być pusty.
 SELECT o.id FROM admissions_offer o LEFT JOIN pk_offer_stats s ON s.offer_id=o.id
 WHERE ROW(coalesce(s.applications,0),coalesce(s.verified,0),coalesce(s.confirmed,0))
-  IS DISTINCT FROM (SELECT ROW(count(*),count(*) FILTER(WHERE a.status='verified'),count(*) FILTER(WHERE a.status='confirmed'))
+  IS DISTINCT FROM (SELECT ROW(count(*),count(*) FILTER(WHERE a.status IN ('verified','qualified','waitlist','confirmed')),count(*) FILTER(WHERE a.status='confirmed'))
                    FROM admissions_application a WHERE a.offer_id=o.id);
 
 -- Q11: odczyt audytu wierszowego i instrukcji SQL, bez ujawniania haseł.

@@ -1,4 +1,10 @@
-"""Formularze profilu kandydata: dane osobowe, adres z geokodowaniem, zdjęcie, dokumenty i wyniki matur."""
+"""Formularze profilu kandydata: dane osobowe, adres z geokodowaniem, zdjęcie, dokumenty i wyniki matur.
+
+Obecnie z aplikacji desktopowej loguje się wyłącznie administrator (kandydaci uzupełniają swój
+profil w portalu webowym w przeglądarce), a niniejszy moduł pozostaje w kodzie dla zachowania
+pełnej kompatybilności testów GUI oraz spójności z dokumentacją projektu. Jest wpinany jako
+miksin ProfilePages do głównego okna w desktop/app.py.
+"""
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFileDialog, QHeaderView, QLineEdit, QMessageBox, QTableWidgetItem, QWidget
 from shiboken6 import isValid
@@ -10,6 +16,7 @@ EXAM_LEVELS = {'basic': 'Podstawowy', 'extended': 'Rozszerzony', 'technical': 'T
 
 
 def address_fields(layout, saved=None):
+    """Buduje zestaw pól adresu zamieszkania (miejscowość, kod pocztowy, ulica, numer domu i lokalu)."""
     saved = saved or {}
     layout.addWidget(label('Adres zamieszkania', 19, NAVY, True))
     entries = {}
@@ -30,6 +37,7 @@ def address_fields(layout, saved=None):
 
 
 def columns(left, right):
+    """Układa dwa podane widżety (np. pary kart formularza) obok siebie w równych kolumnach."""
     row = box(horizontal=True, spacing=16)
     row.addWidget(left, 1)
     row.addWidget(right, 1)
@@ -116,6 +124,7 @@ class ProfilePages:
                 if not suggested:
                     self.refresh()
                     return
+                # Upewniamy się, że użytkownik nie zamknął widoku ani nie zmienił adresu w trakcie zapytania do Geoportalu.
                 if not isValid(residence_card) or not residence_card.isVisible():
                     return
                 if payload['address'] != {key: entry.text() for key, entry in address.items()}:

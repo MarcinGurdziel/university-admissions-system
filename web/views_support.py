@@ -1,4 +1,9 @@
-"""Pytania o rekrutację oraz aktualizowana na bieżąco rozmowa z komisją."""
+"""Strona najczęściej zadawanych pytań (FAQ) oraz dwustronna rozmowa kandydata z komisją.
+
+Udostępnia bazę podpowiedzi o przebiegu rekrutacji dla wszystkich odwiedzających,
+a zalogowanym kandydatom i członkom komisji zapewnia czat wsparcia aktualizowany
+automatycznie w tle przez HTMX. Korzysta z logiki zapisu i powiadomień w ``admissions.support``.
+"""
 from django.db.models import Max, Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -12,6 +17,7 @@ from .auth import web_view
 from .helpers import error_text
 
 
+# Stały zestaw pytań i odpowiedzi wyświetlany w sekcji „FAQ i kontakt”.
 FAQ = (
     ('Zgłoszenie i dokumenty', (
         ('Jak rozpocząć zgłoszenie?',
@@ -74,6 +80,7 @@ def _send(request, candidate, page):
 @never_cache
 @require_http_methods(['GET', 'POST'])
 def faq_view(request):
+    """Wyświetla stronę FAQ, a dla zalogowanego kandydata również okno rozmowy z komisją."""
     user = request.web_user
     chat = {}
     if user and user.role == User.Role.CANDIDATE:
@@ -92,11 +99,13 @@ def faq_view(request):
 @never_cache
 @require_GET
 def candidate_thread(request):
+    """Zwraca zaktualizowany fragment wiadomości kandydata dla cyklicznego odpytywania HTMX."""
     return _thread_response(request, request.web_user, reverse('web-candidate-thread'))
 
 
 def _thread_response(request, candidate, url):
     latest = candidate.support_thread.aggregate(latest=Max('pk'))['latest'] or 0
+    # Brak nowych wiadomości od ostatniego zapytania — zwracamy 204, aby HTMX nie przeładowywał listy.
     if request.GET.get('since') == str(latest):
         return HttpResponse(status=204)
     return render(request, 'web/partials/support_messages.html', _thread(candidate, url))
@@ -107,6 +116,7 @@ def _threads(query):
     if query:
         rows = rows.filter(Q(first_name__icontains=query) | Q(last_name__icontains=query) | Q(email__icontains=query))
     rows = list(rows.annotate(latest_message=Max('support_thread__pk')).order_by('-latest_message')[:60])
+    # Sygnatura stanu listy pozwala wykryć nową wiadomość lub zmianę aktywności konta bez pełnego odświeżania.
     revision = ','.join(f'{u.latest_message}:{int(u.is_active)}' for u in rows)
     return {'threads': rows, 'thread_revision': revision, 'q': query}
 
@@ -115,6 +125,7 @@ def _threads(query):
 @never_cache
 @require_http_methods(['GET', 'POST'])
 def commission_support(request, candidate_id=None):
+    """Panel rozmów komisji z kandydatami umożliwiający przegląd wątków i wysyłanie odpowiedzi."""
     query = request.GET.get('q', '').strip()[:150]
     ctx = {'active_nav': 'commission_support', 'selected_id': '', **_threads(query)}
     if candidate_id is not None:
@@ -136,6 +147,7 @@ def commission_support(request, candidate_id=None):
 @never_cache
 @require_GET
 def commission_threads(request):
+    """Odświeża w tle boczną listę wątków komisji (zwraca 204, gdy od ostatniego sprawdzenia nic się nie zmieniło)."""
     ctx = _threads(request.GET.get('q', '').strip()[:150])
     ctx['selected_id'] = request.GET.get('selected', '')
     if request.GET.get('rev') == ctx['thread_revision']:
@@ -147,5 +159,6 @@ def commission_threads(request):
 @never_cache
 @require_GET
 def commission_messages(request, candidate_id):
+    """Odświeża w tle listę wiadomości w wybranym wątku kandydata w panelu komisji."""
     candidate = get_object_or_404(User, pk=candidate_id, role=User.Role.CANDIDATE)
     return _thread_response(request, candidate, reverse('web-commission-support-messages', args=[candidate_id]))

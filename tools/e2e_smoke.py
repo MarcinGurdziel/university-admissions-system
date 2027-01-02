@@ -1,4 +1,10 @@
-"""Testy E2E dla HTTP/HTTPS, SMTP, rankingu, akademików, ślubowania oraz kopii zapasowej na izolowanych danych demonstracyjnych."""
+"""Kompleksowy test akceptacyjny (E2E) całego systemu Rekrutacja PK na izolowanych danych demonstracyjnych.
+
+Skrypt uruchamia pełny serwer aplikacji (ze źródeł lub z paczki EXE), przechwytuje pocztę SMTP
+i odtwarza cały cykl naboru: od rejestracji kandydata i weryfikacji dokumentów przez komisję,
+po publikację tur, przydział akademików, ślubowanie oraz eksport i odtworzenie kopii zapasowej ZIP.
+W trybie `--https` sprawdza dodatkowo prywatny urząd certyfikacji (CA), parowanie w sieci LAN i pracę wielodostępową.
+"""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from email import policy
@@ -57,6 +63,7 @@ notification_address = 'e2e-notify@example.com'
 class MailProbe(StreamRequestHandler):
     """Minimalny lokalny odbiornik SMTP przechwytujący wiadomości e-mail wysyłane podczas testu E2E."""
     def handle(self):
+        """Obsługuje sesję protokołu SMTP i odkłada odebrane wiadomości e-mail do kolejki testowej."""
         self.wfile.write(b'220 localhost test receiver\r\n')
         for line in self.rfile:
             command = line.split(maxsplit=1)[0].upper()
@@ -150,6 +157,7 @@ try:
     client = Client(base_url, verify=trust)
     wait_for_server(client)
     if args.https:
+        # Weryfikacja parowania LAN, eksportu profilu połączenia oraz odrzucenia niezaufanego certyfikatu HTTPS.
         check_teaming()
         from networking import connection_profile
         connection_file = TEST_DATA / 'public-connection.json'
@@ -246,8 +254,10 @@ try:
     campaign = client.request('/workspace')['campaign']
     other_clients = []
     if args.https:
+        # Test równoległego logowania 12 użytkowników oraz idempotentnego tworzenia szkicu wniosku.
         demo_password = config()['demo_password']
         def demo_login(role):
+            """Tworzy niezależnego klienta HTTPS i loguje wskazaną rolę demonstracyjną."""
             other = Client(base_url, verify=trust)
             other.token = other.request('/login', {'email': role + '@demo.local', 'password': demo_password})['token']
             return other
@@ -260,6 +270,7 @@ try:
             })['id'], other_clients[:4]))
         assert len(set(draft_ids)) == 1
         initial_revision = other_clients[0].request('/state')['revision']
+    # Symulacja upływu czasu przez kolejne etapy harmonogramu: publikacje tur, potwierdzenia i przydział akademików.
     milestones = sorted({r[k] for r in campaign['rounds'] for k in ['application_end', 'end']})
     confirmed = False
     for index, moment in enumerate(milestones):

@@ -1,18 +1,22 @@
-# Potok CI/CD dla mikroserwisów Rekrutacja PK: testy domeny (PostgreSQL 17), testy kontraktowe Kafka,
-# audyt bezpieczeństwa SAST/CVE (Bandit + pip-audit) oraz budowanie i walidacja obrazów Docker/Compose.
+# Automatyczny potok kontroli jakości i wdrożeń (CI/CD) dla systemu Rekrutacja PK.
+# Przy każdej zmianie w kodzie sprawdza poprawność logiki rekrutacyjnej na prawdziwej bazie PostgreSQL 17,
+# testuje współpracę między mikroserwisami i kolejką Kafka, szuka luk bezpieczeństwa (Bandit + pip-audit)
+# oraz weryfikuje, czy obrazy kontenerów Docker budują się bez błędów.
 name: CI/CD — Rekrutacja PK Microservices
 
+# Uruchamianie automatyczne przy wypchnięciu zmian lub utworzeniu propozycji zmian (Pull Request).
 on:
   push:
     branches: [main, master, develop]
   pull_request:
     branches: [main, master]
 
+# Zasada najmniejszych uprawnień: potok ma wyłącznie prawo do odczytu kodu źródłowego.
 permissions:
   contents: read
 
 jobs:
-  # Zadanie 1: testy jednostkowe i integracyjne jądra Django na kontenerze PostgreSQL 17.
+  # Zadanie 1: testy jednostkowe i integracyjne jądra rekrutacji (Django) na prawdziwej bazie PostgreSQL 17.
   core-tests:
     name: Admissions Core Tests (PostgreSQL 17)
     runs-on: ubuntu-latest
@@ -90,7 +94,7 @@ jobs:
           pip-audit -r microservices/client-service/requirements.txt --strict
           pip-audit -r microservices/notification-audit-service/requirements.txt --strict
           # CVE-2026-137940 (pillow 13.0.0, brak dostępnej łatki upstream): dotyczy wyłącznie PIL.ImageMath
-          # na obrazach TIFF w trybie I; aplikacja nie używa ImageMath i akceptuje wyłącznie PNG/JPEG.
+          # na obrazach TIFF w trybie I; aplikacja nie używa ImageMath i akceptuje wyłącznie JPEG/PNG/WEBP (format TIFF jest zablokowany).
           pip-audit -r microservices/admissions-service/requirements.txt --strict --ignore-vuln CVE-2026-137940
 
   # Zadanie 4: walidacja manifestów docker-compose (single- i multi-tenant) oraz budowa 4 obrazów kontenerów.

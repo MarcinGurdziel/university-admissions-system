@@ -1,6 +1,12 @@
-"""Hook PyInstallera dołączający komponenty Django wymagane w przenośnej aplikacji z PostgreSQL."""
+"""Hook PyInstallera dołączający moduły i pliki Django potrzebne w przenośnej wersji aplikacji.
+
+Podczas budowania pliku wykonywalnego `RekrutacjaPK.exe` przez `build_portable.py` PyInstaller
+nie wykrywa automatycznie części dynamicznie ładowanych backendów, migracji oraz szablonów Django.
+Ten plik jawnie wskazuje brakujące importy i zasoby z pakietów `django`, `admissions` oraz `web`.
+"""
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
+# Jawna lista modułów ładowanych dynamicznie przez ustawienia Django, middleware oraz komendy zarządzające.
 hiddenimports = [
     'django.contrib.auth.apps',
     'django.contrib.auth.backends',

@@ -22,7 +22,7 @@ Wraz ze wzrostem wymagań (otwarty dostęp webowy w przeglądarce dla kandydató
 
 ### Zastosowana metodologia dekompozycji
 1. **Analiza granic domenowych (DDD — Bounded Contexts):** oddzielenie strefy brzegowej (*Edge/Gateway*), prezentacji (*Web Client*), jądra transakcyjnego (*Admissions Core*) oraz efektów ubocznych i audytu (*Notification & Audit*).
-2. **Wzorzec *Strangler Fig*:** stopniowe wydzielanie niezależnych kontenerów bez przerywania działania istniejącego systemu (lokalny pakiet Windows `Uruchom.bat` i 70 testów regresyjnych nadal działają bez zmian).
+2. **Wzorzec *Strangler Fig*:** stopniowe wydzielanie niezależnych kontenerów bez przerywania działania istniejącego systemu (lokalny pakiet Windows `Uruchom.bat` i 84 testy regresyjne nadal działają bez zmian).
 3. **Wzorzec *Database per Service*:** każdy mikroserwis domenowy posiada wyłącznie własną bazę w izolowanej sieci wewnętrznej (`admissions-db-net` dla `pk-admissions-core` oraz `audit-db-net` dla `pk-notification-audit`). Mikroserwisy brzegowe (`pk-api-gateway`, `pk-web-client`) mają **zero dostępu do baz danych**.
 4. **Komunikacja hybrydowa:**
    - **Synchroniczna (HTTP/JSON przez API Gateway):** żądania wymagające natychmiastowej odpowiedzi i silnej spójności ACID (logowanie, podgląd katalogu, utworzenie/złożenie zgłoszenia, publikacja rankingu).
@@ -115,7 +115,7 @@ W przeciwieństwie do współdzielonej bazy wielodostępnej (*shared-database mu
 - **Pełna izolacja RODO i bezpieczeństwa:** każda uczelnia (lub nawet odrębna szkoła doktorska) otrzymuje osobne, odizolowane sieci Docker (`edge-net`, `mesh-net`, `admissions-db-net`, `audit-db-net`), własną bazę PostgreSQL 17, własny wolumen dokumentów i własne klucze szyfrowania (`PK_SECRET_KEY`).
 - **Niezależne wersjonowanie i personalizacja:** uczelnia A może pracować na stabilnym obrazie `pk-admissions-core:1.1.0`, podczas gdy uczelnia B testuje niestandardowy wariant punktacji w obrazie `pk-admissions-core:1.2.0-custom` — bez ryzyka regresji u pozostałych klientów.
 - **Elastyczne skalowanie sezonowe:** w szczycie naboru (lipiec) można zwiększyć zasoby lub liczbę replik kontenerów `pk-web-client` i `pk-api-gateway` wyłącznie dla tej uczelni, która ma akurat dzień zamknięcia zapisów.
-- **Gotowa automatyzacja w repozytorium:** szablon [../docker-compose.tenant.yml](../docker-compose.tenant.yml), wzór [../.env.tenant.example](../.env.tenant.example) oraz generator [../tools/provision_tenant.py](../tools/provision_tenant.py) pozwalają w kilka sekund powołać nowego klienta:
+- **Gotowa automatyzacja w repozytorium:** szablon [../docker-compose.tenant.yml](../docker-compose.tenant.yml), wzór [../.env.tenant.example](../.env.tenant.example) oraz generator [../tools/provision_tenant.py](../tools/provision_tenant.py) pozwalają szybko uruchomić instancję dla nowego klienta:
   ```bash
   python tools/provision_tenant.py --tenant uczelnia_b --port 8082 --domain rekrutacja.uczelnia-b.edu.pl
   docker compose -p pk-tenant-uczelnia_b --env-file .env.tenant-uczelnia_b -f docker-compose.tenant.yml up -d --build

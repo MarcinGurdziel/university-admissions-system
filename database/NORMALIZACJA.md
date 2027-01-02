@@ -1,6 +1,6 @@
 # Model danych, zależności i normalizacja
 
-Stan odniesienia: migracja 0011, wydanie 0.7.0. Rozpatrujemy odrębnie model pojęciowy, model logiczny pojedynczych faktów i fizyczny schemat obsługujący aplikację.
+Stan odniesienia: migracje `0001–0013` (bazowy model 6NF z migracji `0011` rozszerzony o cele powiadomień, `admissions_supportmessage` w `0012` oraz `admissions_user.theme` w `0013` — łącznie 41 tabel / 204 fakty 6NF). Rozpatrujemy odrębnie model pojęciowy, model logiczny pojedynczych faktów i fizyczny schemat obsługujący aplikację.
 
 Wydanie 0.8.0 zachowuje ten sam schemat danych. Moduł wykładowców ma odrębny, wersjonowany katalog informacyjny; nie dodaje tabel do procesu rekrutacji.
 

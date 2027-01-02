@@ -1,7 +1,9 @@
 """Eksport rzeczywistych modeli bazy danych i weryfikacja bezstratnej dekompozycji referencyjnej 6NF.
 
-Wygenerowany schemat 6NF jest migawką referencyjną tylko do odczytu. Produkcyjne ograniczenia
-i operacje zapisu pozostają egzekwowane przez schemat operacyjny oraz migracje Django.
+Plik odczytuje aktualną strukturę tabel z PostgreSQL oraz definicje modeli Django z aplikacji
+`admissions`, aby automatycznie wygenerować dokumentację schematu (JSON, Mermaid ER, DBML,
+PlantUML oraz referencyjny SQL 6NF). Wygenerowany schemat 6NF jest migawką tylko do odczytu —
+produkcyjne ograniczenia i operacje zapisu nadal egzekwuje schemat operacyjny oraz migracje Django.
 """
 from pathlib import Path
 import json
@@ -10,14 +12,18 @@ from psycopg import sql
 
 
 def name(table, column=None):
-    """Buduje identyfikator tabeli kotwicy lub faktu 6NF mieszczący się w limicie 63 znaków PostgreSQL."""
+    """Buduje nazwę tabeli kotwicy lub faktu 6NF zgodną z limitem 63 znaków w PostgreSQL."""
     import hashlib
     raw = table + ('__' + column if column else '__anchor')
     return raw if len(raw) <= 63 else raw[:52] + '_' + hashlib.sha256(raw.encode()).hexdigest()[:10]
 
 
 def inventory(conn):
-    """Odczytuje katalog tabel, kolumn i ograniczeń ze schematu public PostgreSQL."""
+    """Odczytuje katalog tabel, kolumn i ograniczeń ze schematu `public` w działającej bazie PostgreSQL.
+
+    Kategoryzuje tabele na operacyjne, pochodne oraz techniczne (Django), a następnie uzupełnia je
+    o wykryte klucze i zależności funkcyjne.
+    """
     tables = []
     for table, in conn.execute("""
         SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
@@ -47,7 +53,7 @@ def inventory(conn):
 
 
 def describe_dependencies(tables):
-    """Wyznacza klucze kandydujące, zależności funkcyjne (FD) oraz metadane dekompozycji 6NF."""
+    """Wyznacza klucze kandydujące, zależności funkcyjne (FD) oraz plan dekompozycji 6NF dla każdej tabeli."""
     for t in tables:
         required = {c['name'] for c in t['columns'] if c['required']}
         key_constraints = [c for c in t['constraints'] if c['kind'] in ('p', 'u')]
@@ -68,7 +74,7 @@ def describe_dependencies(tables):
 
 
 def reference_ddl(tables):
-    """Generuje referencyjny DDL schematu nf6_reference z widokami rekonstruującymi relacje."""
+    """Generuje referencyjny skrypt DDL schematu `nf6_reference` wraz z widokami odtwarzającymi tabele."""
     # Jedna tabela kotwicy istnienia oraz tabele faktów (klucz -> wartość); brak faktu opcjonalnego odtwarza NULL.
     commands = ['CREATE SCHEMA nf6_reference;']
     for t in tables:
@@ -96,7 +102,11 @@ def reference_ddl(tables):
 
 
 def export(conn, output, verify=True):
-    """Zapisuje artefakty modelu (JSON, SQL 6NF, Mermaid, DBML, PlantUML) i weryfikuje bezstratność rozkładu."""
+    """Zapisuje komplet artefaktów modelu danych i opcjonalnie potwierdza bezstratność rozkładu 6NF.
+
+    Generuje katalog JSON, SQL 6NF, diagramy Mermaid/DBML/PlantUML w katalogu `output`,
+    a następnie w wycofywanej transakcji sprawdza, że odtworzone widoki dają dokładnie te same wiersze.
+    """
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     tables = inventory(conn)
@@ -108,6 +118,7 @@ def export(conn, output, verify=True):
         '-- UNIQUE alternatywne, CHECK i reguły między relacjami: model-catalog.json.\n'
         '-- Przed udostępnieniem zapisu w takim wariancie trzeba egzekwować te ograniczenia\n'
         '-- na zrekonstruowanych relacjach; sam rozkład nie zachowuje ich lokalnie.\n' + ddl, encoding='utf-8')
+    # Budowa diagramu związków encji (Mermaid) oraz opisu bazy DBML na podstawie katalogu PostgreSQL.
     er = ['erDiagram']
     dbml = ['// Aktualny model fizyczny. Kontakt jest osobnym widokiem zgodności.\n']
     for t in tables:
@@ -146,6 +157,7 @@ def export(conn, output, verify=True):
                     dbml.append(f'Ref: {table}.{child_field} > {parent}.{field}')
     (output / 'model.mmd').write_text('\n'.join(er) + '\n', encoding='utf-8')
     (output / 'model.dbml').write_text('\n'.join(dbml) + '\n', encoding='utf-8')
+    # Budowa diagramu klas PlantUML na podstawie rzeczywistych modeli Django z aplikacji admissions.
     from django.apps import apps
     classes = ['@startuml', 'hide methods', 'skinparam classAttributeIconSize 0', 'left to right direction',
                'title Rzeczywiste klasy modelu Django — atrybuty i związki']

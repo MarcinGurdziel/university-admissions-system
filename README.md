@@ -12,7 +12,7 @@ Do przekazania programu wyślij ZIP. W trybie klienta dane pozostają na wybrany
 
 **Zalecany wariant prezentacji: jeden laptop jako serwer, pozostałe w tej samej sieci Wi-Fi / LAN.** W trybie serwera API obsługuje HTTPS, PostgreSQL nadal nasłuchuje tylko na `127.0.0.1`. Instrukcja połączenia, porównanie kontenerów i Internetu: [KLIENT-SERWER.md](architecture/KLIENT-SERWER.md).
 
-Na serwerze administrator otwiera **Administracja → Połączenie zespołu** i kopiuje **Kod połączenia**. Na kliencie wybierz znaleziony serwer PK i wpisz kod. Przy kolejnym połączeniu aplikacja korzysta z zapamiętanego certyfikatu. Gdy hotspot nie przekazuje wykrywania, w tym samym oknie wpisz adres IPv4 i port z panelu serwera. Logowanie kontem następuje po połączeniu.
+Na serwerze administrator otwiera **Administracja → Portal i sieć** i kopiuje **Kod połączenia**. Na kliencie wybierz znaleziony serwer PK i wpisz kod. Przy kolejnym połączeniu aplikacja korzysta z zapamiętanego certyfikatu. Gdy hotspot nie przekazuje wykrywania, w tym samym oknie wpisz adres IPv4 i port z panelu serwera. Logowanie kontem następuje po połączeniu.
 
 Aktualizacja ze starszego wydania. Rozpakuj tę wersję do osobnego folderu. Dane możesz przenieść przez odtworzenie kopii z panelu administratora. Pierwszy start zastosuje migracje. Ślubowanie zachowuje historyczną wersję zdjęcia. Każda instalacja ma własny katalog `runtime`.
 
@@ -147,8 +147,8 @@ Ten sam serwer Django obok `/api/*` udostępnia **Portal Webowy** (`web/`, Djang
 - **Gość, Kandydat i Komisja** pracują w zwykłej przeglądarce na komputerze lub telefonie — bez pobierania pakietu Windows i bez przesyłania plików `.json`.
 - **Administratorzy** korzystają z aplikacji desktopowej (na komputerze serwera oraz z innych komputerów przez LAN z kodem parowania lub przez publiczny link HTTPS z tunelu). Konto `admin` nie loguje się w portalu webowym.
 - Jasny i ciemny motyw można wybrać w **Menu konta** w portalu lub przez **Menu konta → Wygląd** w aplikacji desktopowej. Wybór zapisuje się na koncie i jest stosowany po zalogowaniu na innym urządzeniu.
-- W **Administracja → Portal webowy i połączenie zespołu** dostępny jest kod QR, przycisk **Włącz tunel HTTPS (Cloudflare)** (`cloudflared` w `vendor/cloudflared` lub w `PATH`) oraz pole na stały adres HTTPS (np. Tailscale Funnel).
-- W **Administracja → Konta, interwencje i kopie zapasowe** administrator może wyszukać dowolne konto, wygenerować użytkownikowi nowy jednorazowy kod odzyskiwania, awaryjnie wyłączyć TOTP lub wylogować aktywne sesje (każda interwencja trafia do `AuditEvent`).
+- W **Administracja → Portal i sieć** dostępny jest kod QR, przycisk **Włącz tunel HTTPS (Cloudflare)** (`cloudflared` w `vendor/cloudflared` lub w `PATH`) oraz pole na stały adres HTTPS (np. Tailscale Funnel).
+- W **Administracja → Konta i pomoc** administrator może wyszukać dowolne konto, wygenerować użytkownikowi nowy jednorazowy kod odzyskiwania, awaryjnie wyłączyć TOTP, zablokować konto lub wylogować aktywne sesje (każda interwencja trafia do `AuditEvent`), a w **Administracja → Kopie i audyt** wykonać kopię zapasową i przejrzeć dziennik zdarzeń.
 
 ## Architektura mikroserwisowa, Apache Kafka i CI/CD (v2.0)
 
@@ -163,8 +163,8 @@ Obok samodzielnego trybu lokalnego Windows (`Uruchom.bat`) projekt udostępnia p
 # Uruchomienie całego stosu mikroserwisowego (Docker + Kafka KRaft + 2× PostgreSQL 17)
 docker compose up --build
 
-# Uruchomienie dedykowanego, odizolowanego stosu kontenerów dla konkretnego klienta (uczelni)
-python tools/provision_tenant.py --tenant uczelnia_b --port 8082
+# Uruchomienie dedykowanego, odizolowanego stosu kontenerów dla konkretnego klienta (uczelni) z kontami demo
+python tools/provision_tenant.py --tenant uczelnia_b --port 8082 --demo
 docker compose -p pk-tenant-uczelnia_b --env-file .env.tenant-uczelnia_b -f docker-compose.tenant.yml up -d --build
 
 # Testy niezależnych mikroserwisów i przepływu zdarzeń Kafka (bez wymogu Dockera)

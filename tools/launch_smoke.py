@@ -1,4 +1,9 @@
-"""Test dymny launchera Qt z istniejącym klastrem i rozbieżnymi ustawieniami portu PostgreSQL."""
+"""Test dymny launchera aplikacji desktopowej Qt z istniejącą bazą i rozbieżnym portem PostgreSQL.
+
+Skrypt weryfikuje uruchamianie systemu Rekrutacja PK (zarówno w trybie lokalnym, jak i jako
+serwer zespołowy `--host`) w środowisku bezekranowym (`offscreen`). Potwierdza, że po zmianie portu
+w pliku `local.json` oraz nietypowym haśle demo aplikacja poprawnie otwiera okno logowania i łączy się z API.
+"""
 import argparse
 import json
 import os
@@ -46,6 +51,7 @@ own_command = start.own_command
 def choose_option():
     """Automatycznie klika przycisk wyboru trybu uruchomienia (lokalny lub serwer zespołowy) w oknie launchera."""
     def click_mode():
+        """Wyszukuje i naciska docelowy przycisk trybu w aktywnym oknie dialogowym launchera."""
         modal = QApplication.activeModalWidget()
         title = 'Uruchom serwer dla zespołu' if args.host else 'Na tym komputerze'
         next(button for button in modal.findChildren(QPushButton) if button.text() == title).click()
@@ -68,6 +74,7 @@ class CheckedWindow(app.MainWindow):
         QTimer.singleShot(0, self.check)
 
     def check(self):
+        """Sprawdza widoczność ekranu logowania, zgodność portu API, status `/health` oraz logowanie kandydata."""
         try:
             assert self.isVisible() and self.current == 'login'
             port = self.connection_info['port']
@@ -87,6 +94,7 @@ class CheckedWindow(app.MainWindow):
             self.close()
 
 
+# Podmiana dialogu wyboru trybu i okna głównego pozwala w pełni zautomatyzować kontrolę startu aplikacji.
 sys.argv = sys.argv[:1]
 with (patch.object(launcher, 'choose_mode', choose_option),
       patch.object(start, 'own_command', loopback_command),

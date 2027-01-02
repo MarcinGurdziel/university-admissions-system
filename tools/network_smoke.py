@@ -1,4 +1,9 @@
-"""Test równoległych klientów HTTPS na izolowanym serwerze demonstracyjnym (CA, zegar, publikacja, nowa edycja)."""
+"""Test wielodostępowy (równolegli klienci HTTPS) na izolowanym serwerze demonstracyjnym Rekrutacja PK.
+
+Skrypt sprawdza kluczowe gwarancje pracy zespołowej: brak wycieku haseł w profilu połączenia,
+wymóg zaufania dla prywatnego certyfikatu CA, wspólną synchronizację zegara naboru dla 12 klientów,
+blokadę spóźnionych zgłoszeń, jednokrotną publikację rankingu oraz bezpieczne otwieranie nowej edycji.
+"""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import json
@@ -44,6 +49,7 @@ admin.request('/action',{'action':'clock','campaign_id':campaign['id'],'target':
 with ThreadPoolExecutor(max_workers=12) as pool:
     states=list(pool.map(lambda c:c.request('/state'),clients))
 assert all(s['revision']>old and s['now']==cutoff for s in states)
+# Sprawdzenie, że po przesunięciu zegara przez administratora spóźnione wysłanie wniosku zostaje odrzucone.
 try:
     candidate.request('/action',{'action':'submit','id':ids[0]})
     raise AssertionError('Stale form bypassed server deadline')

@@ -1,4 +1,9 @@
-"""Natywny, działający offline eksplorator wykładowców z animowanymi portretami i mapami badań."""
+"""Interaktywny przegląd wykładowców Politechniki Krakowskiej z portretami i mapami tematów badań.
+
+Moduł buduje działającą offline podstronę „Poznaj wykładowców”: kafelki 8 wydziałów, graf połączeń
+prowadzących, animowane portrety (zdjęcia lub ilustracje wektorowe) oraz schemat specjalizacji.
+W trybie administratora udostępnia przyciski dodawania, edycji i usuwania sylwetek (cms_dialogs.py).
+"""
 from copy import deepcopy
 import os
 from PySide6.QtCore import QEasingCurve, QPointF, QRectF, Qt, QVariantAnimation
@@ -15,6 +20,7 @@ from .discover import website
 
 
 def draw_person_portrait(p, area, person, accent, client=None):
+    """Rysuje okrągły portret wykładowcy: wgrane zdjęcie portretowe albo domyślny awatar wektorowy."""
     photo_ref = str(person.get('photo') or '').strip()
     if photo_ref:
         pm = load_editorial_pixmap(client, photo_ref)
@@ -73,6 +79,8 @@ def avatar(p, area, variant, accent):
 
 
 class Portrait(QWidget):
+    """Okrągły portret prowadzącego wyświetlany w nagłówku karty szczegółów z subtelną animacją pojawienia."""
+
     def __init__(self, person, accent, animate, client=None):
         super().__init__()
         self.person, self.accent, self.client = person, accent, client
@@ -88,10 +96,12 @@ class Portrait(QWidget):
             self.animation.start()
 
     def set_inset(self, value):
+        """Ustawia bieżący margines animacji powiększania portretu i zleca przerysowanie widżetu."""
         self.inset = value
         self.update()
 
     def paintEvent(self,event):
+        """Rysuje portret prowadzącego w aktualnym kadrze animacji."""
         p=QPainter(self); p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         inset = self.inset
         draw_person_portrait(p, QRectF(self.rect()).adjusted(inset, inset, -inset, -inset),
@@ -99,6 +109,8 @@ class Portrait(QWidget):
 
 
 class PersonButton(QPushButton):
+    """Interaktywna karta pojedynczego wykładowcy na mapie wydziału z płynnym powiększaniem po zaznaczeniu."""
+
     def __init__(self, person, accent, parent, client=None):
         super().__init__(person['name'],parent)
         self.person,self.accent,self.client,self.focus_amount=person,accent,client,0.
@@ -110,9 +122,11 @@ class PersonButton(QPushButton):
         self.animation.valueChanged.connect(self.set_amount)
 
     def set_amount(self,value):
+        """Ustawia stopień wyróżnienia karty (0.0–1.0) w trakcie animacji kliknięcia."""
         self.focus_amount=float(value); self.update()
 
     def select(self,chosen,animate=True):
+        """Zaznacza lub odznacza kartę wykładowcy z poszanowaniem trybu redukcji ruchu (PK_REDUCE_MOTION)."""
         self.setChecked(chosen); self.animation.stop()
         if not animate or os.environ.get('PK_REDUCE_MOTION')=='1':
             self.set_amount(1. if chosen else 0.); return
@@ -121,6 +135,7 @@ class PersonButton(QPushButton):
         self.animation.start()
 
     def paintEvent(self,event):
+        """Rysuje kartę prowadzącego: tło, ramkę akcentu, okrągły portret, nazwisko oraz hasło przewodnie."""
         p=QPainter(self); p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         rect=QRectF(self.rect()).adjusted(2,2,-2,-2)
         background = theme_value(tint(self.accent, .93), dark_tint(self.accent)) if self.isChecked() else theme_value('#FFFFFF', DARK_CARD)
@@ -163,6 +178,7 @@ class PeopleMap(QWidget):
         self.setAccessibleName('Mapa prowadzących: '+faculty['name'])
 
     def resizeEvent(self,event):
+        """Przelicza responsywny układ kart prowadzących (2 lub 3 kolumny) po zmianie szerokości okna."""
         width = self.width()
         columns = min(len(self.buttons), 3 if width >= 402 else 2)
         gap = self.GAP
@@ -182,10 +198,12 @@ class PeopleMap(QWidget):
         super().resizeEvent(event)
 
     def select(self,ident):
+        """Podświetla na mapie kartę wybranego prowadzącego na podstawie jego identyfikatora."""
         for item in self.buttons:
             item.select(item.person['id']==ident)
 
     def paintEvent(self,event):
+        """Rysuje kropkowane tło wydziału oraz przerywane linie Béziera łączące znak wydziału z prowadzącymi."""
         p=QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
         accent = self.faculty['color']
         p.fillRect(self.rect(), QColor(theme_value(tint(accent, .97), dark_tint(accent, .12))))
@@ -212,6 +230,7 @@ class ResearchMap(QWidget):
         self.setAccessibleName('Specjalizacje: '+', '.join(person['themes']))
 
     def paintEvent(self,event):
+        """Rysuje centralny węzeł „POMYSŁ” połączony z maksymalnie trzema etykietami tematów badań."""
         p=QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
         area=QRectF(self.rect()).adjusted(1,1,-1,-1)
         p.setPen(Qt.PenStyle.NoPen); p.setBrush(QColor(theme_value(tint(self.accent, .94), dark_tint(self.accent))))
@@ -298,10 +317,12 @@ class LecturerExplorer(QWidget):
         self.build_faculty()
 
     def resizeEvent(self,event):
+        """Dopasowuje liczbę kolumn kafelków wydziałów przy zmianie rozmiaru okna."""
         self.reflow()
         super().resizeEvent(event)
 
     def reflow(self):
+        """Układa przyciski wydziałów w jednym rzędzie (8 kolumn) albo w dwóch rzędach po 4 kolumny."""
         cols=8 if self.width()>=662 else 4
         if cols==self.columns: return
         for i in range(max(self.columns, cols)):
@@ -311,6 +332,7 @@ class LecturerExplorer(QWidget):
             self.faculty_grid.addWidget(item,i//cols,i%cols)
 
     def choose_faculty(self,code):
+        """Przełącza aktywny wydział, wybiera jego pierwszego prowadzącego i zapamiętuje stan widoku."""
         if code==self.faculty: return
         self.faculty=code
         self.person=next(p['id'] for p in self.data['people'] if p['faculty']==code)
@@ -320,6 +342,7 @@ class LecturerExplorer(QWidget):
         self.build_faculty()
 
     def build_faculty(self):
+        """Buduje dwukolumnowy widok aktywnego wydziału: mapę prowadzących po lewej i kartę szczegółów po prawej."""
         while self.body.count():
             old=self.body.takeAt(0).widget()
             old.hide(); old.deleteLater()
@@ -351,6 +374,7 @@ class LecturerExplorer(QWidget):
         self.show_person(False)
 
     def choose_person(self,ident):
+        """Przełącza wyświetlaną sylwetkę prowadzącego w ramach bieżącego wydziału."""
         if ident==self.person: return
         self.person=ident
         if self.admin_host is not None:
@@ -359,6 +383,7 @@ class LecturerExplorer(QWidget):
 
     def _delete_person(self, person):
         same_fac = [p for p in self.data['people'] if p['faculty'] == person['faculty']]
+        # Każdy wydział musi zachować co najmniej jedną sylwetkę, aby jego zakładka nie pozostała pusta.
         if len(same_fac) <= 1:
             QMessageBox.information(self, 'Usuwanie sylwetki', 'Każdy wydział musi mieć co najmniej jedną sylwetkę prowadzącego.')
             return
@@ -373,6 +398,7 @@ class LecturerExplorer(QWidget):
         })
 
     def show_person(self,animate):
+        """Wypełnia prawy panel szczegółami wybranego wykładowcy: opisem, przedmiotem, mapą badań i cytatem."""
         layout=self.detail_layout
         while layout.count():
             item=layout.takeAt(0)

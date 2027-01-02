@@ -1,4 +1,10 @@
-"""Główne okno aplikacji desktopowej Qt, powłoka nawigacyjna i cykl życia sesji."""
+"""Główne okno aplikacji desktopowej Rekrutacja PK, nawigacja oraz zarządzanie sesją użytkownika.
+
+Plik spina cały interfejs okienkowy (PySide6) w jeden spójny panel administratora:
+wyświetla ekran logowania, pasek boczny, górny pasek z czasem naboru oraz stos podstron.
+Łączy ze sobą moduły podstron (m.in. pages, flows, discover, housing_ui, profile_forms),
+komunikuje się z serwerem przez klienta HTTP (client.py) i pilnuje bieżącej synchronizacji stanu.
+"""
 from datetime import datetime
 from html import escape
 from pathlib import Path
@@ -25,7 +31,11 @@ from .profile_forms import ProfilePages
 
 
 class FormDialog(QDialog):
-    """Bazowe okno dialogowe z przewijanym formularzem, banerem synchronizacji i paskiem akcji."""
+    """Bazowe okno dialogowe formularza używane w całej aplikacji desktopowej.
+
+    Zapewnia spójny nagłówek (opcjonalnie w barwach wydziału), przewijaną treść,
+    baner ostrzegający o zmianie stanu na serwerze oraz dolny pasek przycisków akcji.
+    """
 
     def __init__(self, parent, title, subtitle='', width=660, accent=None):
         super().__init__(parent)
@@ -58,7 +68,11 @@ class FormDialog(QDialog):
 
 
 class MainWindow(WorkflowPages, DiscoveryPages, WorkspacePages, ProfilePages, HousingPages, QMainWindow):
-    """Główne okno panelu administratora składające podstrony z miksinów i obsługujące sesję API."""
+    """Główne okno aplikacji desktopowej łączące wszystkie podstrony i cykl życia sesji.
+
+    Składa widoki robocze, ofertę studiów, okna procesowe oraz panele kompatybilności
+    z miksinów i koordynuje wywołania do API, motywy kolorystyczne oraz tunel HTTPS.
+    """
 
     def __init__(self, client, demo_password='', on_close=None, connection_info=None):
         super().__init__()
@@ -106,6 +120,7 @@ class MainWindow(WorkflowPages, DiscoveryPages, WorkspacePages, ProfilePages, Ho
         self.tasks.append(asynchronously(prewarm_maps, lambda _: None, lambda _: None))
 
     def editorial_data(self):
+        """Zwraca bieżące treści redakcyjne portalu pobrane z serwera lub zestaw domyślny."""
         if self.editorial:
             return self.editorial
         from admissions.content import default_editorial_data
@@ -119,7 +134,12 @@ class MainWindow(WorkflowPages, DiscoveryPages, WorkspacePages, ProfilePages, Ho
         return (self.role, user.get('email', ''), camp.get('id'), camps, self.data.get('unread_notifications', 0))
 
     def run(self, function, done, status='Zapisywanie…'):
-        """Uruchamia operację sieciową asynchronicznie w puli wątków z blokadą współbieżności i kursorem oczekiwania."""
+        """Uruchamia operację sieciową w tle, aby okno aplikacji nie zacinało się podczas czekania na serwer.
+
+        Blokuje równoległe kliknięcia (flaga busy), pokazuje kursor oczekiwania
+        oraz automatycznie wylogowuje sesję, jeśli serwer unieważnił token dostępu.
+        """
+        # Zabezpieczenie przed nakładaniem się dwóch zapisów lub kliknięć naraz.
         if self.busy:
             self.statusBar().showMessage('Trwa poprzednia operacja — poczekaj chwilę…', 2500)
             return
@@ -158,15 +178,18 @@ class MainWindow(WorkflowPages, DiscoveryPages, WorkspacePages, ProfilePages, Ho
         self.run(lambda: self.client.request('/action', data), finished)
 
     def apply_account_theme(self, theme):
+        """Przełącza motyw wizualny okna (jasny lub ciemny) zgodnie z ustawieniem konta."""
         theme = 'dark' if theme == 'dark' else 'light'
         if theme == self.theme:
             return
         self.theme = theme
+        # Przerywamy ewentualną animację przejścia strony, aby nie utrwaliła starej palety kolorów.
         if hasattr(self, 'page_transition') and isValid(self.page_transition):
             self.page_transition.finish()
         apply_window_theme(self, theme, STYLE, self._light_palette)
 
     def appearance_dialog(self):
+        """Otwiera okno wyboru motywu (jasny/ciemny) i zapisuje preferencję na koncie w serwerze."""
         dialog = FormDialog(self, 'Wygląd', 'Wybrany motyw będzie używany po zalogowaniu na Twoje konto.', width=475)
         dialog.form.addWidget(label('Motyw interfejsu', 13, bold=True))
         picker = combo([('Jasny', 'light'), ('Ciemny', 'dark')], 'Motyw interfejsu')
@@ -192,12 +215,15 @@ class MainWindow(WorkflowPages, DiscoveryPages, WorkspacePages, ProfilePages, Ho
         dialog.exec()
 
     def operation_status(self):
+        """Tworzy etykietę prezentującą bieżący komunikat z paska stanu (np. trwa zapisywanie)."""
         status = label(self.statusBar().currentMessage(), 11, MUTED, wrap=True)
         status.setAccessibleName('Stan operacji')
         self.statusBar().messageChanged.connect(status.setText)
         return status
 
     def portal_url(self):
+        """Wyznacza aktualny adres portalu webowego (tunel HTTPS, stały adres lub lokalny serwer)."""
+        # Priorytet: aktywny tunel Cloudflare -> stały link HTTPS -> adres z trybu uruchomienia.
         if self.public_url and self.tunnel and self.tunnel.running:
             return self.public_url
         if self.fixed_public_url:
@@ -213,9 +239,11 @@ class MainWindow(WorkflowPages, DiscoveryPages, WorkspacePages, ProfilePages, Ho
         return self.client.base_url.removesuffix('/api')
 
     def open_web_portal(self):
+        """Otwiera adres portalu webowego w domyślnej przeglądarce internetowej użytkownika."""
         QDesktopServices.openUrl(QUrl(self.portal_url()))
 
     def about(self):
+        """Wyświetla okno „O aplikacji” z numerem wersji, autorami i informacją o danych demonstracyjnych."""
         details = FormDialog(self, 'O aplikacji', f'Rekrutacja PK · wersja {VERSION}', width=490)
         details.form.addWidget(label('© Piotr Grodny i Marcin Gurdziel', 19, NAVY, True, True))
         details.form.addWidget(label('Rok akademicki 2026/2027 · semestr zimowy', 14, MUTED, wrap=True))
@@ -224,6 +252,7 @@ class MainWindow(WorkflowPages, DiscoveryPages, WorkspacePages, ProfilePages, Ho
         details.exec()
 
     def login_screen(self):
+        """Buduje i wyświetla ekran logowania administratora z opcjonalnym kodem 2FA oraz skrótem do portalu webowego."""
         self.current = 'login'
         root = QWidget()
         root.setObjectName('root')
@@ -274,6 +303,7 @@ class MainWindow(WorkflowPages, DiscoveryPages, WorkspacePages, ProfilePages, Ho
         right.addWidget(toggle_2fa, alignment=Qt.AlignmentFlag.AlignLeft)
         right.addWidget(code_box)
         def perform():
+            # Flaga desktop_admin_only informuje serwer, że z tej aplikacji może zalogować się wyłącznie administrator.
             payload = {'email': email.text(), 'password': password.text(), 'code': code.text(), 'desktop_admin_only': True}
             self.run(lambda: self.client.request('/login', payload), self.logged_in, 'Logowanie…')
         right.addWidget(button('Zaloguj się jako administrator  →', perform))
@@ -303,7 +333,9 @@ class MainWindow(WorkflowPages, DiscoveryPages, WorkspacePages, ProfilePages, Ho
         self.setCentralWidget(root)
 
     def logged_in(self, result):
+        """Finalizuje logowanie: weryfikuje rolę administratora, zapisuje token sesji i wczytuje pulpit."""
         user_info = result.get('user') or {}
+        # Dodatkowa kontrola po stronie interfejsu: kandydaci i komisja pracują wyłącznie w przeglądarce.
         if user_info.get('role') and user_info['role'] != 'admin':
             QMessageBox.information(
                 self, 'Portal webowy',
@@ -319,6 +351,7 @@ class MainWindow(WorkflowPages, DiscoveryPages, WorkspacePages, ProfilePages, Ho
         self.refresh()
 
     def show_recovery(self, code):
+        """Wyświetla jednorazowy kod odzyskiwania konta z wygodnym przyciskiem kopiowania do schowka."""
         dialog = FormDialog(self, 'Zapisz kod odzyskiwania', 'Ten jednorazowy kod pozwoli odzyskać konto bez poczty i wyłączyć utracone uwierzytelnianie dwuetapowe.')
         entry = field(dialog.form, 'Kod odzyskiwania', code)
         entry.setReadOnly(True)
@@ -327,6 +360,7 @@ class MainWindow(WorkflowPages, DiscoveryPages, WorkspacePages, ProfilePages, Ho
         dialog.exec()
 
     def recovery(self):
+        """Otwiera formularz odzyskiwania dostępu do konta za pomocą zapisanego kodu odzyskiwania."""
         d = FormDialog(self, 'Odzyskaj dostęp', 'Podaj kod zapisany przy rejestracji lub włączeniu weryfikacji dwuetapowej.')
         inputs = {k: field(d.form, title, secret=k == 'password') for k, title in
                   [('email', 'Adres e-mail'), ('recovery_code', 'Kod odzyskiwania'), ('password', 'Nowe hasło') ]}
@@ -339,6 +373,7 @@ class MainWindow(WorkflowPages, DiscoveryPages, WorkspacePages, ProfilePages, Ho
         d.exec()
 
     def guest(self):
+        """Przełącza aplikację w tryb podglądu gościa (używany głównie w testach interfejsu)."""
         self.current = 'discover'
         self.data = {'user': {'role': 'guest', 'first_name': 'Gość', 'last_name': '', 'email': '', 'role_label': 'Gość'}, 'applications': [], 'notifications': []}
         self.refresh()
@@ -346,6 +381,7 @@ class MainWindow(WorkflowPages, DiscoveryPages, WorkspacePages, ProfilePages, Ho
 
     @property
     def role(self):
+        """Zwraca rolę aktualnie zalogowanego użytkownika (np. admin, commission, candidate lub guest)."""
         return self.data.get('user', {}).get('role', 'guest')
 
     def shell(self):
@@ -529,6 +565,7 @@ class MainWindow(WorkflowPages, DiscoveryPages, WorkspacePages, ProfilePages, Ho
             self.page_transition.reveal(self.page)
 
     def title(self, title, description='', trailing=None):
+        """Dodaje u góry aktywnej podstrony spójny nagłówek z opisem oraz opcjonalnym przyciskiem po prawej."""
         row = box(horizontal=True, spacing=12)
         left = box(spacing=2)
         left.addWidget(label(title, 22, NAVY, True))
@@ -547,6 +584,7 @@ class MainWindow(WorkflowPages, DiscoveryPages, WorkspacePages, ProfilePages, Ho
 
 
     def page_applications(self):
+        """Wyświetla listę zgłoszeń kandydata wraz ze statusem, informacją o ślubowaniu i ostrzeżeniem o minimum miejsc."""
         self.title('Moje zgłoszenia', 'Każdy kierunek ma własne dokumenty, opłatę i wynik. Zapisany szkic możesz uzupełnić później.')
         apps = self.data['applications']
         if not apps:
@@ -582,6 +620,7 @@ class MainWindow(WorkflowPages, DiscoveryPages, WorkspacePages, ProfilePages, Ho
 
 
     def page_thresholds(self):
+        """Prezentuje tabelę opublikowanych progów punktowych z filtrami stopnia i trybu studiów."""
         self.title('Progi rekrutacyjne', 'Wyniki po zamknięciu list. „-” oznacza brak publikacji. Studia II stopnia mają próg średniej, a podyplomowe kolejność zgłoszeń.')
         filters = box(horizontal=True)
         degree = combo(DEGREES)
@@ -612,6 +651,7 @@ class MainWindow(WorkflowPages, DiscoveryPages, WorkspacePages, ProfilePages, Ho
 
 
     def page_notifications(self):
+        """Wyświetla skrzynkę powiadomień użytkownika i bezpiecznie zamienia zaufane adresy PK na klikalne linki."""
         self.title('Powiadomienia', 'Decyzje komisji, wyniki i przypomnienia dotyczące Twoich zgłoszeń.')
         if not self.data['notifications']:
             self.content.addWidget(label('Nie masz nowych powiadomień.', 15, MUTED))
@@ -623,6 +663,7 @@ class MainWindow(WorkflowPages, DiscoveryPages, WorkspacePages, ProfilePages, Ho
                 text += f' {WELCOME_OATH_INSTRUCTION}'
             message = label(text, 14, MUTED, wrap=True)
             if n['title'] in [WELCOME_NOTIFICATION, 'Wynik wniosku o akademik']:
+                # Klikalne linki generujemy wyłącznie dla jawnej białej listy oficjalnych adresów PK.
                 from admissions.campus import ACCOUNTS, ADAPCIAK, DELTA, DEPARTMENT_PLANS, HOUSING_FEES, HOUSING_URL, SCHEDULES
                 trusted = {ACCOUNTS: 'Instrukcja PK', ADAPCIAK: 'Informacje o Adapciaku', DELTA: 'Delta PK',
                            HOUSING_URL: 'Osiedle Studenckie', HOUSING_FEES: 'Cennik akademików',
@@ -644,6 +685,7 @@ class MainWindow(WorkflowPages, DiscoveryPages, WorkspacePages, ProfilePages, Ho
 
 
     def export(self, offer_id):
+        """Pobiera z serwera listę przyjętych dla wybranej oferty i zapisuje ją na dysku jako plik CSV."""
         path, _ = QFileDialog.getSaveFileName(self, 'Zapisz listę przyjętych', f'przyjeci-oferta-{offer_id}.csv', 'CSV (*.csv)')
         if path:
             query = self.campaign_query()
@@ -651,11 +693,13 @@ class MainWindow(WorkflowPages, DiscoveryPages, WorkspacePages, ProfilePages, Ho
             self.run(lambda: self.client.request(url, binary=True), lambda data: Path(path).write_bytes(data), 'Przygotowanie eksportu…')
 
     def backup(self):
+        """Tworzy pełną kopię zapasową bazy PostgreSQL i załączników (archiwum ZIP z sumami kontrolnymi)."""
         path, _ = QFileDialog.getSaveFileName(self, 'Zapisz kopię bazy i dokumentów', 'rekrutacja-kopia.zip', 'Archiwum ZIP (*.zip)')
         if path:
             self.run(lambda: self.client.request('/backup', {}, binary=True), lambda data: (Path(path).write_bytes(data), QMessageBox.information(self, 'Kopia zapisana', 'Kopia zawiera bazę PostgreSQL, dokumenty i sumy kontrolne. Instrukcja odtworzenia znajduje się w README.')), 'Tworzenie kopii bazy i dokumentów…')
 
     def publication_dialog(self, offer):
+        """Otwiera historię opublikowanych wersji list rankingowych wybranej oferty z możliwością eksportu CSV."""
         def show(data):
             d = FormDialog(self, 'Opublikowane listy • ' + offer['name'], 'Każda wersja pozostaje w historii. Zmiana wyniku tworzy nową publikację.', 930)
             d.buttons.addWidget(button('Pobierz listę przyjętych (CSV)', lambda: self.export(offer['id']), secondary=True))
@@ -675,6 +719,7 @@ class MainWindow(WorkflowPages, DiscoveryPages, WorkspacePages, ProfilePages, Ho
 
 
     def correction_dialog(self, app):
+        """Otwiera okno korekty już opublikowanego wyniku kandydata, co generuje nową wersję listy."""
         d = FormDialog(self, 'Korekta opublikowanego wyniku', 'Zachowujemy poprzednią wersję. Zmiana przeliczy całą listę tej oferty w bieżącej turze i powiadomi kandydatów.')
         keys = ['M', 'P1', 'P2'] if app['degree'] == 'I' else ['average']
         fields = {k: field(d.form, k if k != 'average' else 'Średnia I stopnia', app['input'].get(k, '')) for k in keys}
@@ -683,12 +728,14 @@ class MainWindow(WorkflowPages, DiscoveryPages, WorkspacePages, ProfilePages, Ho
         d.exec()
 
     def logout(self):
+        """Kończy sesję na serwerze i wraca do ekranu logowania."""
         if self.client.token:
             self.run(lambda: self.client.request('/action', {'action': 'logout'}), self.reset_session)
         else:
             self.reset_session()
 
     def reset_session(self, result=None):
+        """Czyści lokalny stan sesji, pamięć podręczną zdjęć i filtry, a następnie pokazuje ekran logowania."""
         self.client.token = ''
         self.data = {}
         self.filters = {}

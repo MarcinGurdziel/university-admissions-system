@@ -1,4 +1,9 @@
-"""Formularz warunków oferty studiów (limity miejsc, opłaty, portfolio, przedmioty i kwalifikacje)."""
+"""Formularz konfiguracji warunków oferty studiów dla administratora i komisji rekrutacyjnej.
+
+Pozwala ustawić limit miejsc, minimum uruchomienia, opłatę rekrutacyjną, czesne semestralne,
+wymagania dotyczące portfolio oraz listę dopuszczonych przedmiotów maturalnych i kwalifikacji technika.
+Jest używany w discover.py zarówno podczas tworzenia nowej oferty, jak i edycji oferty przed startem 1. tury.
+"""
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QCheckBox, QListWidget, QListWidgetItem, QWidget
 
@@ -18,6 +23,7 @@ def checked_list(values, existing):
 
 
 def checked_values(choices):
+    """Zwraca listę nazw wszystkich pozycji zaznaczonych przez użytkownika na liście wyboru."""
     rows = (choices.item(i) for i in range(choices.count()))
     return [row.text() for row in rows if row.checkState() == Qt.CheckState.Checked]
 
@@ -68,13 +74,16 @@ class OfferTerms(QWidget):
         return control
 
     def set_variant(self, degree, mode):
+        """Pokazuje lub ukrywa pola zależne od stopnia i trybu (czesne dla płatnych, matury tylko dla I stopnia)."""
         self.degree = degree
+        # Czesne dotyczy wyłącznie studiów niestacjonarnych oraz studiów podyplomowych.
         self.paid = mode == 'N' or degree == 'PG'
         self.tuition_row.setVisible(self.paid)
         self.criteria.setVisible(degree == 'I')
         self.portfolio_bonus.setVisible(degree == 'I')
 
     def values(self):
+        """Zbiera wpisane wartości formularza w słownik gotowy do wysłania w żądaniu API."""
         return {'capacity': self.capacity.text(), 'minimum': self.minimum.text(), 'fee': self.fee.text().replace(',', '.'),
                 'tuition': self.tuition.text().replace(',', '.') if self.paid else None,
                 'portfolio_required': self.require_portfolio.isChecked(),

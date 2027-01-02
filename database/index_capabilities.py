@@ -1,6 +1,19 @@
-"""Wykonywalne odpowiedniki mechanizmów indeksowych w PostgreSQL (bez utożsamiania z obiektami Oracle)."""
+"""Wykonywalne odpowiedniki mechanizmów indeksowych w PostgreSQL na potrzeby dokumentacji bazy danych.
+
+Plik demonstruje w systemie Rekrutacja PK rzeczywiste działanie indeksów PostgreSQL (skanowanie
+bitmapowe, indeks funkcyjny `reverse()`, deduplikacja B-tree oraz jednorazowe porządkowanie `CLUSTER`),
+wyraźnie odróżniając je od natywnych obiektów znanych z baz Oracle. Wykorzystywany jest w testach
+i raportach architektonicznych bez utrwalania jakichkolwiek zmian w bazie.
+"""
+
+
 def run(conn, rows=100000):
-    """Demonstruje Bitmap Index Scan, indeks funkcyjny reverse(), deduplikację B-tree oraz jednorazowy CLUSTER."""
+    """Demonstruje i weryfikuje wybrane mechanizmy indeksowe PostgreSQL w wycofywanej transakcji.
+
+    Tworzy tymczasową tabelę testową, zbiera plany EXPLAIN ANALYZE oraz rozmiary indeksów,
+    po czym zwraca słownik z dowodami technicznymi i automatycznie wycofuje wszystkie zmiany.
+    """
+    # Transakcja z wymuszonym wycofaniem gwarantuje brak wpływu na bazę danych aplikacji.
     with conn.transaction(force_rollback=True):
         conn.execute("""CREATE TEMP TABLE ix_example AS
             SELECT n AS id,n %% 200 AS offer_id,lpad(n::text,12,'0') AS reference
@@ -14,6 +27,7 @@ def run(conn, rows=100000):
         reverse_query = "SELECT id FROM ix_example WHERE reverse(reference)=reverse('000000000042')"
         reverse = conn.execute('EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) '+reverse_query).fetchone()[0][0]
         assert conn.execute(reverse_query).fetchall() == [(42,)]
+        # Porównanie rozmiaru indeksu z domyślną deduplikacją B-tree i bez niej dla powtarzających się ofert.
         sizes = dict(conn.execute("""SELECT v.name,pg_relation_size(v.name::regclass)
           FROM (VALUES ('ix_offer_btree'),('ix_offer_without_dedup')) v(name)""").fetchall())
         conn.execute('CLUSTER ix_example USING ix_offer_btree')

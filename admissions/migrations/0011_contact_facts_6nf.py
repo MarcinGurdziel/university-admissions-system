@@ -1,7 +1,14 @@
-"""Lossless contact decomposition, retaining the application's SQL/ORM interface."""
+"""Bezstratna dekompozycja danych kontaktowych kandydata do 6. postaci normalnej (6NF) z zachowaniem zgodności ORM.
+
+Rozbija dotychczasową tabelę kontaktową na kotwicę (`ContactAnchor`) oraz trzy osobne tabele faktów
+(telefon, link do portfolio i adres e-mail powiadomień), eliminując przechowywanie pustych wartości.
+Jednocześnie zastępuje dawną tabelę zapisywalnym widokiem SQL z wyzwalaczem `INSTEAD OF`, dzięki czemu
+pozostałe moduły aplikacji mogą odczytywać i zapisywać model `CandidateContact` bez żadnych zmian w kodzie.
+"""
 import django.db.models.deletion
 from django.db import migrations, models
 
+# Widok kompatybilności oraz wyzwalacz `INSTEAD OF` przekierowujący zapisy ORM do tabel faktów 6NF.
 VIEW = """
 CREATE VIEW admissions_candidatecontact AS
 SELECT a.user_id,
@@ -61,6 +68,7 @@ ON admissions_candidatecontact FOR EACH ROW EXECUTE FUNCTION pk_contact_write();
 
 
 def split_contact(apps, editor):
+    """Przenosi istniejące kontakty do tabel 6NF, tworzy widok kompatybilności i sprawdza bezstratność migracji."""
     with editor.connection.cursor() as cursor:
         cursor.execute("""
           INSERT INTO admissions_contactanchor(user_id) SELECT user_id FROM admissions_candidatecontact;
@@ -85,6 +93,7 @@ def split_contact(apps, editor):
 
 
 def join_contact(apps, editor):
+    """Odwraca migrację 6NF: odtwarza pojedynczą fizyczną tabelę `admissions_candidatecontact` z danych widoku."""
     with editor.connection.cursor() as cursor:
         cursor.execute("""
           CREATE TEMP TABLE contact_before ON COMMIT DROP AS TABLE admissions_candidatecontact;
@@ -100,6 +109,7 @@ def join_contact(apps, editor):
 
 
 class Migration(migrations.Migration):
+    """Wprowadza tabele faktów kontaktowych 6NF i przełącza model `CandidateContact` na widok zarządzany w SQL."""
     dependencies = [('admissions', '0010_notification_email')]
 
     operations = [

@@ -1,10 +1,10 @@
-"""pk-api-gateway — niezależny mikroserwis bramy API i jedyny punkt wejścia (Entry Point).
+"""Brama API (`pk-api-gateway`) — jedyny publiczny punkt wejścia do mikroserwisów Rekrutacja PK.
 
-Nie posiada zależności bazodanowych ani importów z monolitu rekrutacji.
-Zapewnia odwrotne proxy z routingiem wzorca Strangler Fig, rozproszone identyfikatory
-korelacji (X-Request-ID), brzegowe ograniczanie ruchu per IP (HTTP 429), nagłówki
-bezpieczeństwa OWASP, autoryzację Zero-Trust dla /events/*, zagregowany healthcheck
-(/gateway/health) oraz telemetrię opóźnień P95 na żywo (/gateway/metrics).
+Odpowiada za odbieranie całego ruchu od przeglądarek i aplikacji, rozdzielanie żądań
+między główny serwis rekrutacji (`pk-admissions-core`), portal webowy (`pk-web-client`)
+oraz dziennik zdarzeń (`pk-notification-audit`), a także za ochronę przed nadmiernym ruchem
+(limit zapytań na IP), weryfikację uprawnień dla kanału `/events/*`, nagłówki bezpieczeństwa
+oraz zbiorcze monitorowanie stanu i opóźnień wszystkich usług.
 """
 from collections import deque
 from http import HTTPStatus
@@ -32,7 +32,7 @@ HOP_BY_HOP = frozenset({
 })
 # Reguły routingu Strangler Fig: ścieżki kierowane do jądra domenowego (pk-admissions-core) vs klienta webowego.
 STRANGLER_CORE_EXACT = frozenset({
-    '/rejestracja', '/odzyskiwanie', '/harmonogram', '/profil', '/zgloszenia',
+    '/rejestracja', '/odzyskiwanie', '/wyloguj', '/harmonogram', '/profil', '/zgloszenia',
     '/akademiki', '/powiadomienia', '/bezpieczenstwo', '/wyglad', '/sync', '/edycja', '/faq',
 })
 STRANGLER_CORE_PREFIXES = (
@@ -52,6 +52,7 @@ class SlidingWindowLimiter:
         self._lock = Lock()
 
     def allow(self, key):
+        """Sprawdza, czy dany adres IP może wykonać kolejne żądanie w bieżącym 60-sekundowym oknie."""
         now = time.monotonic()
         cutoff = now - 60.0
         with self._lock:
@@ -61,6 +62,7 @@ class SlidingWindowLimiter:
             if len(bucket) >= self.limit:
                 return False
             bucket.append(now)
+            # Okresowe czyszczenie nieaktywnych adresów IP chroni pamięć serwera przy dużym ruchu rozproszonym.
             if len(self._hits) > 5000:
                 stale = [k for k, q in self._hits.items() if not q or q[-1] < cutoff]
                 for k in stale:
@@ -80,6 +82,7 @@ class GatewayMetrics:
         self._latencies = deque(maxlen=window)
 
     def record(self, route_name, status_code, elapsed_ms):
+        """Rejestruje wynik i czas obsługi pojedynczego żądania w bieżących statystykach bramy."""
         with self._lock:
             self.requests_total += 1
             if status_code == 429:
@@ -90,6 +93,7 @@ class GatewayMetrics:
             self._latencies.append(elapsed_ms)
 
     def snapshot(self):
+        """Zwraca bieżące podsumowanie ruchu, błędów oraz średniego i 95. percentyla opóźnień (P95)."""
         with self._lock:
             samples = sorted(self._latencies)
             n = len(samples)
@@ -148,7 +152,7 @@ class GatewayApp:
             return None
         try:
             resp = self.session.get(
-                self.core_url + '/api/workspace',
+                self.core_url + '/api/workspace?view=session',
                 headers={'Authorization': 'Bearer ' + token, 'X-Request-ID': request_id, 'Accept': 'application/json'},
                 timeout=5.0,
                 allow_redirects=False,
@@ -357,6 +361,7 @@ class GatewayApp:
         elapsed = (time.perf_counter() - started) * 1000.0
         self.metrics.record(route_name, upstream.status_code, elapsed)
 
+        # Przekazanie wszystkich ciasteczek Set-Cookie z osobna, aby nie połączyć ich w jeden błędny nagłówek.
         out_headers = []
         seen_lower = set()
         cookie_values = []

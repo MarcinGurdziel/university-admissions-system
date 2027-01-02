@@ -1,4 +1,10 @@
-"""Granice zaufania dla serwerów proxy oraz nagłówki bezpieczeństwa HTTP (OWASP / N03)."""
+"""Warstwa pośrednia (middleware) odpowiedzialna za bezpieczeństwo HTTP i granice zaufania proxy.
+
+Chroni główny serwis rekrutacji przed podszywaniem się pod nagłówki `X-Forwarded-*` z niezaufanych
+źródeł, wyznacza prawdziwy adres IP użytkownika do limitowania zapytań oraz dokłada do odpowiedzi
+nagłówki bezpieczeństwa OWASP (CSP, X-Frame-Options, HSTS, blokadę pamięci podręcznej dla widoków
+prywatnych). Podpinany bezpośrednio w `server/settings.py`.
+"""
 from ipaddress import ip_address
 import os
 
@@ -10,6 +16,7 @@ def _trust_proxy():
 
 
 def is_loopback(remote_addr):
+    """Sprawdza, czy podany adres IP jest lokalnym adresem zwrotnym (np. 127.0.0.1 lub ::1)."""
     if not remote_addr:
         return False
     try:

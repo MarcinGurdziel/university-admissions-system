@@ -1,4 +1,9 @@
-"""Podstrony informacyjne (Odkryj PK, Życie na PK), katalog kierunków oraz okna szczegółów oferty."""
+"""Podstrony informacyjne uczelni (Odkryj PK, Życie na PK), katalog kierunków oraz konfigurator ofert.
+
+Moduł dostarcza administratorowi i komisji widok katalogu studiów z filtrowaniem, publikacją list
+i tworzeniem nowych ofert, a także podgląd oraz kontekstową edycję CMS stron wizerunkowych portalu.
+Współpracuje z głównym oknem (app.py), formularzem warunków (offer_form.py) i oknami CMS (cms_dialogs.py).
+"""
 from copy import deepcopy
 from decimal import Decimal
 from html import escape
@@ -20,12 +25,14 @@ from .programme_marks import ProgrammeMark
 
 
 def website(text, url):
+    """Tworzy przycisk z ikoną linku zewnętrznego otwierający podany adres w domyślnej przeglądarce."""
     link = button(text, lambda: QDesktopServices.openUrl(QUrl(url)), secondary=True)
     link.setIcon(line_icon('external', NAVY))
     return link
 
 
 def credit_label(text, url=''):
+    """Tworzy dyskretną etykietę z autorstwem zdjęcia (opcjonalnie jako klikalny link do źródła)."""
     item = label('', 10, MUTED)
     if not text:
         item.hide()
@@ -41,6 +48,7 @@ def credit_label(text, url=''):
 
 
 def image_credit(file):
+    """Zwraca gotową etykietę atrybucji dla wbudowanego pliku graficznego ze słownika IMAGES."""
     credit, url = IMAGES.get(file, ('', ''))
     return credit_label(credit, url)
 
@@ -73,6 +81,7 @@ class PhotoHero(QFrame):
         outer.addStretch(1)
 
     def paintEvent(self, event):
+        """Rysuje zaokrąglony baner ze zdjęciem po prawej i gradientem gwarantującym kontrast napisów."""
         painter = QPainter(self)
         painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         area = QRectF(self.rect())
@@ -152,6 +161,7 @@ class DiscoveryPages:
         self.mutate({'action': 'admin_update_editorial', 'section': section_key, 'payload': data})
 
     def discovery_hero(self, hero_data, actions):
+        """Wstawia u góry podstrony baner zdjęciowy PhotoHero wraz z ewentualnym podpisem autora."""
         img = hero_data.get('image') or 'kampus-pk.jpg'
         hero = PhotoHero(hero_data.get('title', ''), hero_data.get('subtitle', ''), img, actions, 244, client=self.client)
         hero.setFixedHeight(244)
@@ -161,6 +171,7 @@ class DiscoveryPages:
             self.content.addWidget(cred)
 
     def page_discover(self):
+        """Renderuje stronę „Odkryj PK” z linkami planowania studiów, kartami i paskiem edycji CMS."""
         disc = self.editorial_data()['discover']
         dlinks = disc['links']
         self._cms_toolbar('discover', 'Odkryj PK')
@@ -191,6 +202,7 @@ class DiscoveryPages:
         self.content.addStretch()
 
     def page_campus(self):
+        """Renderuje stronę „Życie na PK” prezentującą kampusy, organizacje i wsparcie dla studentów."""
         camp = self.editorial_data()['campus']
         clinks = camp['links']
         self._cms_toolbar('campus', 'Życie na PK')
@@ -209,11 +221,13 @@ class DiscoveryPages:
         self.content.addStretch()
 
     def page_krakow(self):
+        """Renderuje przewodnik „Poznaj Kraków” z obsługą edycji CMS dla administratora."""
         from .krakow import show_krakow
         show_krakow(self.content, self.editorial_data()['krakow'],
                     client=self.client, admin_host=self if self.role == 'admin' else None)
 
     def page_lecturers(self):
+        """Renderuje interaktywną stronę „Poznaj wykładowców” z mapą prowadzących i tematów badań."""
         from .lecturers import LecturerExplorer
         self.content.addWidget(LecturerExplorer(
             self.editorial_data()['lecturers'],
@@ -222,6 +236,7 @@ class DiscoveryPages:
         self.content.addStretch()
 
     def resource_cards(self, items, section_key=None):
+        """Układa karty informacyjne w dwukolumnową siatkę z opcjonalnymi przyciskami edycji CMS."""
         styles = [('discover', '#007CAD'), ('housing', '#147D69'), ('campus', '#714696'),
                   ('profile', '#955C19'), ('applications', '#A3236C'), ('external', '#1B609B')]
         editing = bool(section_key and self.role == 'admin' and getattr(self, 'cms_edit_mode', False))
@@ -304,6 +319,7 @@ class DiscoveryPages:
         self.render_catalog()
 
     def render_catalog(self):
+        """Filtruje listę ofert, grupuje tryby (stacjonarne/niestacjonarne) na wspólnych kartach i rysuje siatkę."""
         filters = {'search': self.search.text(), 'degree': self.degree_filter.currentData(),
                    'mode': self.mode_filter.currentData(), 'faculty': self.faculty_filter.currentData()}
         self.filters['catalog'] = filters
@@ -403,6 +419,7 @@ class DiscoveryPages:
         d.exec()
 
     def describe_offer(self, d, o, layout, actions):
+        """Wypełnia okno szczegółów kierunku treściami dla kandydata (opis, czesne, przycisk złożenia zgłoszenia)."""
         story = o.get('story')
         if isinstance(story, dict) and any(story.get(k) for k in ('lead', 'project', 'career')):
             pitch = story.get('lead') or o['description']
@@ -450,6 +467,7 @@ class DiscoveryPages:
         actions.insertWidget(0, button('Zasady rekrutacji', lambda: self.admission_rules(d, o), secondary=True))
 
     def staff_offer(self, d, o, layout, actions):
+        """Wypełnia okno szczegółów kierunku panelem pracownika: statystyki, konfiguracja warunków i publikacja list."""
         panel, body = card(18)
         body.addWidget(chip(o['publication_message'], NAVY, tint(o['color'])) if len(o['publication_message']) < 60
                        else label(o['publication_message'], 15, NAVY, True, True))
@@ -490,7 +508,9 @@ class DiscoveryPages:
                 {'action': 'publish', 'offer_id': o['id'], 'expected_round': o['round']}, d)))
 
     def new_offer(self):
+        """Otwiera formularz tworzenia nowej oferty studiów (dostępny przed rozpoczęciem pierwszej tury)."""
         campaign = self.data['campaign']
+        # Nowe oferty można dodawać wyłącznie dla tych stopni, których 1. tura jeszcze nie wystartowała.
         eligible = {r['degree'] for r in campaign['rounds'] if r['number'] == 1 and r['start'] > campaign['now']}
         d = dialog(self, 'Dodaj ofertę studiów', 'Wybierz wydział i zdefiniuj warunki dla stopnia i trybu.', 790)
         name = field(d.form, 'Nazwa kierunku')
@@ -526,6 +546,7 @@ class DiscoveryPages:
         d.exec()
 
     def admission_rules(self, parent, o):
+        """Wyświetla okno z pełnymi zasadami rekrutacji: opłatami, wzorem WR oraz listą wymaganych przedmiotów."""
         d = dialog(parent, 'Zasady rekrutacji', f"{o['name']} · {o['degree_label']} · {o['mode_label']}", 770, accent=o['color'])
         fees, terms = card(16)
         terms.addWidget(label('Opłaty w tej edycji', 18, NAVY, True))

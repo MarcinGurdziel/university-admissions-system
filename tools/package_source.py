@@ -1,10 +1,16 @@
-"""Eksport zatwierdzonych plików źródłowych, zasobów publicznych i dokumentacji technicznej do paczki wydaniowej."""
+"""Eksport zatwierdzonych plików źródłowych, zasobów publicznych i dokumentacji do paczki wydaniowej.
+
+Skrypt odpowiada w systemie Rekrutacja PK za przygotowanie czystego archiwum `RekrutacjaPK-zrodla.zip`
+(oraz opcjonalnie katalogu publikacji na GitHub) w folderze `dist/<wersja>`. Stosuje ścisłą białą
+listę zasobów oraz filtr katalogów prywatnych, aby do wydania nigdy nie trafiły lokalne bazy ani hasła.
+"""
 from pathlib import Path
 import shutil
 import sys
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
+# Ścisła biała lista zasobów statycznych, plików głównych i dozwolonych rozszerzeń oraz lista wykluczeń prywatnych.
 PUBLIC_ASSETS = (
     'pk.ico', 'pk.png', 'pk.webp', 'kampus-pk.jpg', 'makieta.jpg',
     'laboratorium.jpg', 'elektronika.jpg', 'energia.jpg', 'materialy.jpg',
@@ -34,13 +40,14 @@ SOURCE_TYPES = {
 EXTENSIONLESS_ALLOWED = {'Dockerfile', 'VERSION'}
 PRIVATE_PARTS = {
     'private', 'raporty-prywatne', 'sources', 'validation', 'runtime', 'results',
-    'tmp', 'backups', 'dist', 'build', 'vendor', '__pycache__',
+    'tmp', 'backups', 'dist', 'build', '__pycache__',
 }
+PRIVATE_TOP_PARTS = {'vendor'}
 PRIVATE_NAMES = {'readme-marcin.md', 'uzasadnienia-i-dowody.md', 'local.json'}
 
 
 def public_assets():
-    """Zwraca kolejne zweryfikowane pliki zasobów publicznych z katalogu assets/."""
+    """Zwraca kolejne zweryfikowane pliki zasobów publicznych z katalogu `assets/`, blokując linki symboliczne."""
     for name in PUBLIC_ASSETS:
         source = ROOT / 'assets' / name
         if not source.is_file() or source.is_symlink() or source.resolve() != source:
@@ -49,7 +56,11 @@ def public_assets():
 
 
 def public_files():
-    """Zwraca wszystkie dozwolone pliki źródłowe i dokumentację z wykluczeniem katalogów i nazw prywatnych."""
+    """Wybiera wszystkie dozwolone pliki źródłowe i dokumentację projektu z wykluczeniem danych prywatnych.
+
+    Sprawdza obecność wymaganych plików głównych oraz pomija linki symboliczne, katalogi robocze
+    (`tmp`, `dist`, `backups`, `vendor`) i pliki konfiguracyjne z lokalnymi hasłami.
+    """
     for name in TOP_FILES:
         source = ROOT / name
         if not source.is_file() or source.is_symlink() or source.resolve() != source:
@@ -58,10 +69,12 @@ def public_files():
     yield from public_assets()
     for folder, extensions in SOURCE_TYPES.items():
         for source in sorted((ROOT / folder).rglob('*')):
-            parts = {part.lower() for part in source.relative_to(ROOT).parts}
+            rel_parts = tuple(part.lower() for part in source.relative_to(ROOT).parts)
+            parts = set(rel_parts)
             allowed_name = source.suffix.lower() in extensions or (folder == 'microservices' and source.name in EXTENSIONLESS_ALLOWED)
             if (allowed_name and source.is_file()
                     and not source.is_symlink() and source.resolve() == source
+                    and rel_parts[0] not in PRIVATE_TOP_PARTS
                     and not parts & PRIVATE_PARTS
                     and source.name.lower() not in PRIVATE_NAMES
                     and not any(part.startswith('.') for part in parts)):
@@ -69,7 +82,7 @@ def public_files():
 
 
 def main():
-    """Tworzy archiwum ZIP ze źródłami oraz opcjonalny katalog eksportu GitHub (--github-dir)."""
+    """Pakuje zatwierdzone źródła do archiwum ZIP oraz opcjonalnie kopiuje je do katalogu `--github-dir`."""
     sys.path.insert(0, str(ROOT))
     from admissions.version import RELEASE
 

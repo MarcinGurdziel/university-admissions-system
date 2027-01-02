@@ -21,7 +21,7 @@ flowchart LR
 ## Uruchomienie w tej samej sieci
 
 1. Na laptopie przechowującym dane wybierz „Uruchom serwer dla zespołu”. Logowanie lokalnego użytkownika korzysta już z tej samej usługi HTTPS.
-2. Otwórz **Administracja → Połączenie zespołu** i wybierz **Kopiuj kod**. Przekaż kod drugiej osobie do potwierdzenia tożsamości serwera.
+2. Otwórz **Administracja → Portal i sieć** i wybierz **Kopiuj kod**. Przekaż kod drugiej osobie do potwierdzenia tożsamości serwera.
 3. Na drugim komputerze wybierz **Połącz z serwerem w sieci**, wskaż znaleziony serwer PK i wpisz kod. W razie braku wyników wpisz adres IPv4 i port z panelu serwera, np. `192.168.1.20:58443`. Aplikacja zapamiętuje certyfikat do następnych połączeń.
 4. Zaloguj się własnym kontem albo użyj konta testowego z instalacji serwera. Na potrzeby pokazu hasło konta testowego można odczytać w PowerShellu w folderze zawierającym `RekrutacjaPK.exe` lub `start.py` poleceniem `(Get-Content -LiteralPath '.\runtime\local.json' -Raw | ConvertFrom-Json).demo_password`.
 
@@ -67,5 +67,5 @@ Polecenie `python tools/e2e_smoke.py --https` uruchamia 12 oddzielnych klientów
 Ten sam serwer Cheroot HTTPS (w trybie zespołowym) oraz Waitress (w trybie lokalnym) serwuje pod `/` responsywny **Portal Webowy** (`web/`) dla Gości, Kandydatów i Komisji (sesje w ciasteczku `HttpOnly; SameSite=Lax` z ochroną CSRF na istniejącej tabeli `admissions_session`; konta `admin` są na portalu webowym zablokowane). Z kolei okno logowania **aplikacji desktopowej** (`desktop/`) jest przeznaczone wyłącznie dla **Administratorów** (wysyła flagę `desktop_admin_only=True` i odrzuca logowanie kandydatów oraz komisji, kierując ich do portalu webowego).
 
 - Z interfejsu desktopowego usunięto starsze przyciski ręcznego eksportu i importu plików `.json`. W sieci lokalnej offline desktop nadal korzysta z automatycznego wykrywania UDP oraz parowania 16-znakowym kodem z walidacją certyfikatu CA (N03, N05).
-- Do wygodnego udostępniania bez hostingu administrator może w **Administracja → Portal webowy i połączenie zespołu** włączyć **Cloudflare Quick Tunnel** (`cloudflared tunnel --url https://127.0.0.1:<port> --no-tls-verify`) lub podać stały adres **Tailscale Funnel** (`https://*.ts.net`).
+- Do wygodnego udostępniania bez hostingu administrator może w **Administracja → Portal i sieć** włączyć **Cloudflare Quick Tunnel** (`cloudflared tunnel --url https://127.0.0.1:<port> --no-tls-verify`) lub podać stały adres **Tailscale Funnel** (`https://*.ts.net`).
 - Publiczny link HTTPS ma zaufany certyfikat SSL: przeglądarki kandydatów i komisji otwierają portal bez ostrzeżeń (również przez kod QR), a drugi komputer administratora w aplikacji desktopowej łączy się po wpisaniu samego linku `https://…` (bez kodu parowania i bez plików `.json`). PostgreSQL nadal nasłuchuje wyłącznie na `127.0.0.1`.

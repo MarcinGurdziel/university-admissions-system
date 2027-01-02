@@ -1,4 +1,10 @@
-"""Wizualne centrum zarządzania treściami i mediami w zakładce Administracja -> Treści i katalog."""
+"""Centrum zarządzania treściami i mediami portalu w zakładce „Administracja -> Treści i katalog”.
+
+Zapewnia administratorowi jedno miejsce do szybkiego przejścia w tryb wizualnej edycji stron
+(Odkryj PK, Życie na PK, Poznaj Kraków, Wykładowcy, Kierunki), zarządzania karuzelą slajdów
+na pulpicie oraz aktualizacji oficjalnych linków uczelnianych i planów zajęć wydziałów.
+Współpracuje z oknami dialogowymi z cms_dialogs.py oraz ładowarką mediów z media.py.
+"""
 from copy import deepcopy
 
 from PySide6.QtCore import Qt
@@ -125,6 +131,7 @@ def build_content_admin_tab(host, parent_layout=None):
 
     def delete_slide(idx):
         items = deepcopy(host.editorial_data().get('slides') or [])
+        # Karuzela na pulpicie nie może pozostać pusta — wymuszamy zachowanie minimum jednego slajdu.
         if len(items) <= 1:
             QMessageBox.information(host, 'Usuwanie slajdu', 'W karuzeli musi pozostać co najmniej jeden slajd.')
             return

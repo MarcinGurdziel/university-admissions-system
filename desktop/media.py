@@ -1,4 +1,9 @@
-"""Buforowana ładowarka bitmap QPixmap dla wbudowanych zasobów PK i mediów redakcyjnych z serwera."""
+"""Buforowana ładowarka zdjęć i grafik redakcyjnych dla całej aplikacji desktopowej.
+
+Odpowiada za wczytywanie obrazów zarówno z wbudowanego katalogu assets, jak i własnych zdjęć
+wgranych przez administratora na serwer (/editorial/media/...). Trzyma wczytane obrazy w pamięci
+podręcznej, dzięki czemu przełączanie kart i stron w discover.py, krakow.py czy cms_dialogs.py jest płynne.
+"""
 from PySide6.QtGui import QPixmap
 from portable import ROOT
 
@@ -22,6 +27,7 @@ def load_editorial_pixmap(client, ref, fallback=''):
     pm = QPixmap()
     if target.startswith('media/'):
         name = target.split('/', 1)[1]
+        # Odrzucamy próby wyjścia poza katalog mediów (path traversal) przed wysłaniem żądania.
         if client is not None and name and '/' not in name and '..' not in name:
             try:
                 raw = client.request('/editorial/media/' + name, binary=True)
@@ -35,6 +41,7 @@ def load_editorial_pixmap(client, ref, fallback=''):
             pm = QPixmap(str(path))
 
     if not pm.isNull():
+        # Ograniczamy liczbę buforowanych bitmap, aby długie przeglądanie CMS nie przepełniało pamięci RAM.
         if len(_CACHE) > 120:
             _CACHE.clear()
         _CACHE[key] = pm
